@@ -4,10 +4,10 @@
     "thatmaestroguy",
     "sav",
     "Elitetaco",
+    "Evigan",
     "Seviy",
     "Supahslm",
     "Stridley",
-    "Evigan",
     "Elric",
     "cgrd",
     "Donka",
@@ -26,7 +26,8 @@
     "Stridley",
     "dfshawke",
     "aigh0st",
-    "Megumint"
+    "Megumint",
+    "Dogpuncher"
   ],
   "handles": [
     {
@@ -47,6 +48,10 @@
     },
     {
       "name": "dfshawke",
+      "marbles": 2
+    },
+    {
+      "name": "Dogpuncher",
       "marbles": 2
     },
     {

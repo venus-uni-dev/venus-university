@@ -25,6 +25,7 @@ import {
 } from '@shared/application'
 import { toAppError } from '@shared/errors'
 import { readerPronounsOf } from '@shared/gender'
+import { romanceOf } from '@shared/relationship'
 import {
   MAX_FILE_OCCASIONS,
   OCCASION_FIRST_DAY,
@@ -83,8 +84,9 @@ import { useUiStore } from './uiStore'
 
 /**
  * The application being filled in — a New Game in progress — and the calls that generate what
- * it leaves blank. Each call goes out in parts, every part that can be built at once, once the
- * screen whose Next sends it has been passed and only while something is left to generate; each
+ * it leaves blank. Each call goes out in parts, every part as soon as it can be built and no more
+ * than {@link MAX_IN_FLIGHT} out at a time, once the screen whose Next sends it has been passed
+ * and only while something is left to generate; each
  * part's reply is banked on the application under a hash of its request, and a part whose banked
  * or in-flight request still answers it is not sent again. A failure past the silent retries is
  * held for the wait to report, the call's other parts going on without it. From its first change
@@ -141,7 +143,7 @@ interface Send {
   key: string
   /** Its own cancellation group, so a late cancel never reaches a newer send. */
   group: string
-  /** Cuts short the backoff sleep it is in, if any. */
+  /** Cuts short the backoff sleep or the wait for a slot it is in, if any. */
   wake?: () => void
 }
 
@@ -150,6 +152,25 @@ const flying = new Map<string, Send>()
 
 /** The parts whose last send failed past its retries, by part id, against the request it sent. */
 const failures = new Map<string, { key: string; error: AppError }>()
+
+/** How many requests may be out at once across every call. */
+const MAX_IN_FLIGHT = 16
+
+/** How many requests are out now, a slot handed to a waiter counting from the moment it is handed. */
+let inFlight = 0
+
+/** The sends waiting for a slot, first come first served; each is resolved with its slot. */
+const slotQueue: Array<() => void> = []
+
+/** Gives a slot back: to the first send waiting for one, else to nobody. */
+function releaseSlot(): void {
+  const next = slotQueue.shift()
+  if (next) next()
+  else inFlight -= 1
+}
+
+/** The reply cap a profile or class part carries: ample for its answer and the model's thinking. */
+const PART_MAX_OUTPUT_TOKENS = 16384
 
 /** How many groups have been minted, for the next one's name. */
 let groups = 0
@@ -270,12 +291,20 @@ export function applicationWritesPending(): boolean {
   return writesOut > 0
 }
 
-/** Each call's channel; the secrets call sends nothing of its own, riding the profile call's parts. */
+/** A part's request under the part reply cap. */
+function partSized(request: StructuredRequest): StructuredRequest {
+  return { ...request, maxOutputTokens: PART_MAX_OUTPUT_TOKENS }
+}
+
+/**
+ * Each call's channel; the secrets call sends nothing of its own, riding the profile call's parts.
+ * The occasions go whole, under the reply cap every call carries.
+ */
 const SENDERS: Record<NewGameCall, (request: StructuredRequest, group: string) => Promise<Result<unknown>>> = {
   occasions: (request, group) => window.api.llm.generateOccasions(request, group),
-  profiles: (request, group) => window.api.llm.generateProfiles(request, group),
-  secrets: (request, group) => window.api.llm.generateProfiles(request, group),
-  classes: (request, group) => window.api.llm.generateClasses(request, group)
+  profiles: (request, group) => window.api.llm.generateProfiles(partSized(request), group),
+  secrets: (request, group) => window.api.llm.generateProfiles(partSized(request), group),
+  classes: (request, group) => window.api.llm.generateClasses(partSized(request), group)
 }
 
 /** Stops every part out, and forgets every failure. */
@@ -366,6 +395,32 @@ function dropCall(call: NewGameCall): void {
   refreshCall(call)
 }
 
+/**
+ * Waits in line for a slot: true once one is handed over, false where the send is stopped while it
+ * waits, which takes it out of line, or is no longer current when its turn comes, which passes the
+ * slot on.
+ */
+function waitForSlot(mine: Send, current: () => boolean): Promise<boolean> {
+  return new Promise((resolve) => {
+    const handed = (): void => {
+      mine.wake = undefined
+      if (current()) {
+        resolve(true)
+        return
+      }
+      releaseSlot()
+      resolve(false)
+    }
+    slotQueue.push(handed)
+    mine.wake = () => {
+      const at = slotQueue.indexOf(handed)
+      if (at >= 0) slotQueue.splice(at, 1)
+      mine.wake = undefined
+      resolve(false)
+    }
+  })
+}
+
 /** Sends one part until it lands, fails past its retries, or is superseded or left. */
 async function send(call: NewGameCall, part: CallPart): Promise<void> {
   const mine: Send = { call, key: part.key, group: `newGame:${part.id}:${++groups}` }
@@ -376,7 +431,16 @@ async function send(call: NewGameCall, part: CallPart): Promise<void> {
 
   let spent = 0
   for (;;) {
-    let result = await SENDERS[call](part.request, mine.group)
+    // A free slot is taken at once; otherwise the send waits its turn for one. The slot is held
+    // only while the request is out, never through a backoff sleep.
+    if (inFlight < MAX_IN_FLIGHT) inFlight += 1
+    else if (!(await waitForSlot(mine, current))) return
+    let result: Result<unknown>
+    try {
+      result = await SENDERS[call](part.request, mine.group)
+    } finally {
+      releaseSlot()
+    }
     if (!current()) return
     if (result.ok) {
       try {
@@ -1038,6 +1102,8 @@ export async function beginNextApplication(
       pairs: {},
       replies: {},
       continued: continuationOf(record, next.from, next.ending, handoff),
+      // The playthrough's romance, so Profiles offers Dating only where characters may date.
+      romance: romanceOf(record),
       reader: {
         firstName: record.playerFirstName,
         lastName: record.playerLastName,
@@ -1130,7 +1196,7 @@ export async function closeApplication(): Promise<void> {
 
 /** Where the wait stands once nothing is out: null while anything still is. */
 function verdictOf(): StartOutcome | null {
-  const { application: draft, calls } = useApplicationStore.getState()
+  const draft = useApplicationStore.getState().application
   if (!draft) return { status: 'cancelled' }
   if (flying.size > 0) return null
 
@@ -1162,9 +1228,11 @@ function verdictOf(): StartOutcome | null {
       return { status: 'failed', error: toAppError(err), missing: [] }
     }
   }
+  // Read off the failures held, not the calls' state: the write that wakes this wait lands
+  // before a part's failure is copied onto its call.
   const failed = missing.flatMap((call) => {
-    const error = calls[call].failed
-    return error ? [error] : []
+    const held = [...failures].find(([id]) => callOfPart(id) === call)
+    return held ? [held[1].error] : []
   })
   return {
     status: 'failed',

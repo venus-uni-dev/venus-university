@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isAppError } from '@shared/errors'
+import { isAppError, isPermanent } from '@shared/errors'
 import { providerFor } from '@shared/providers'
 import type { ModelConfig } from '@shared/providers'
 import type { AppError } from '@shared/types'
@@ -96,6 +96,36 @@ describe('openaiAdapter.errorFor', () => {
 
     expect(error.code).toBe('LLM_CREDITS_DEPLETED')
     expect(error.message).toBe(message)
+  })
+
+  it('reads a router\'s full in-flight budget as retryable, and one request past the whole budget as no credits', () => {
+    const message =
+      'This request would exceed your available credits given your current in-flight requests.'
+    const busy = openaiAdapter.errorFor({
+      status: 402,
+      contentType: 'application/json',
+      body: errorBody({
+        code: 402,
+        message,
+        metadata: { reason: 'in_flight_budget_exhausted', limit_source: 'openrouter_in_flight_budget' }
+      }),
+      label: LABEL
+    })
+    expect(busy.code).toBe('LLM_IN_FLIGHT_BUDGET')
+    expect(isPermanent(busy)).toBe(false)
+    expect(busy.message).toBe(message)
+
+    const tooBig = openaiAdapter.errorFor({
+      status: 402,
+      contentType: 'application/json',
+      body: errorBody({
+        code: 402,
+        message: 'This request needs more credits than you can hold for it.',
+        metadata: { reason: 'weight_exceeds_budget', limit_source: 'openrouter_credits' }
+      }),
+      label: LABEL
+    })
+    expect(tooBig.code).toBe('LLM_CREDITS_DEPLETED')
   })
 
   it('reads a 403 carrying moderation reasons as a content block', () => {

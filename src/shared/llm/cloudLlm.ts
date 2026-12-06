@@ -213,8 +213,12 @@ export async function completeStructured<T>(
   const thinkingLevel = reasoningToSend(settings, model.id, request.thinking)
   // Absent is `priority` under Gemini, and none at all for a custom endpoint.
   const serviceTier = serviceTierToSend(settings)
-  // The player's own cap where a custom endpoint names one, else the pinned ceiling.
-  const maxOutputTokens = maxOutputTokensOf(settings) ?? MAX_OUTPUT_TOKENS
+  // The player's own cap where a custom endpoint names one, else the pinned ceiling, lowered to
+  // the request's own ceiling where it names a smaller one.
+  const maxOutputTokens = Math.min(
+    maxOutputTokensOf(settings) ?? MAX_OUTPUT_TOKENS,
+    request.maxOutputTokens ?? MAX_OUTPUT_TOKENS
+  )
   // `{}` under Gemini; a custom endpoint's stored sampling values, under their wire keys.
   const sampling = samplingOf(settings)
   const adapter = adapterFor(provider)

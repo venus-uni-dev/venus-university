@@ -84,6 +84,11 @@ export interface StructuredRequest {
    * before. Absent logs the whole message.
    */
   logFrom?: number
+  /**
+   * A ceiling on this call's reply cap: the lower of it and the cap the call would carry anyway is
+   * sent. Absent leaves that cap as it is.
+   */
+  maxOutputTokens?: number
 }
 
 /** One inline image on a {@link StructuredRequest} — never written to disk. */
@@ -350,8 +355,12 @@ export type Gender = 'female' | 'male'
  */
 export type RomanceLevel = 'none' | 'sexuality' | 'all' | 'everyone'
 
-/** Which genders the reader may romance in a playthrough, one level for each. */
-export type RomanceSetting = Record<Gender, RomanceLevel>
+/**
+ * Which genders the reader may romance in a playthrough, one level for each, and whether the
+ * characters may fall for and date each other: `npcRomance` is `false` where they may not, and
+ * absent where they may.
+ */
+export type RomanceSetting = Record<Gender, RomanceLevel> & { npcRomance?: false }
 
 /** Which genders a character is attracted to; at least one is true. */
 export type Attraction = Record<Gender, boolean>

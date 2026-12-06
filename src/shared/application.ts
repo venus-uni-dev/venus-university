@@ -404,8 +404,9 @@ export interface ApplicationDraft {
   /** The player's changes to {@link composed} on Finalize; absent where there are none. */
   finalEdits?: FinalEdits
   /**
-   * How each gender takes to the reader, as Loading asked a first semester's; absent before it
-   * is asked and on a later semester's.
+   * How each gender takes to the reader, as Loading asked a first semester's, absent before it
+   * is asked; on a later semester's, the playthrough's own as its record held it when New Game+
+   * opened, read by Profiles alone and never written back.
    */
   romance?: RomanceSetting
 }

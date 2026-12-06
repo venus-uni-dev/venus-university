@@ -16,7 +16,7 @@ import {
   type StartResult
 } from '@shared/application'
 import { toAppError } from '@shared/errors'
-import { romanceOf } from '@shared/relationship'
+import { romanceOf, sameRomance } from '@shared/relationship'
 import { andList } from '@shared/sentences'
 import type { AppError, Character, RomanceSetting } from '@shared/types'
 import { CheckField } from '../components/CheckField'
@@ -585,9 +585,7 @@ export function NewGameFlow({
 
   /** The romance is kept on the application, and the curtain comes down. */
   function onRomance(romance: RomanceSetting): void {
-    updateApplication((d) =>
-      d.romance?.female === romance.female && d.romance.male === romance.male ? d : { ...d, romance }
-    )
+    updateApplication((d) => (d.romance && sameRomance(d.romance, romance) ? d : { ...d, romance }))
     cover()
   }
 

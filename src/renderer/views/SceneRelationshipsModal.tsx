@@ -33,17 +33,18 @@ export const RELATION_LABELS: Record<SceneRelation, string> = {
 }
 
 /**
- * The relations a pair's picker offers: every one, but Dating only where the two may still date
- * once every other pick is laid over `base`.
+ * The relations a pair's picker offers: every one, but Dating only where `npcRomance` is on and
+ * the two may still date once every other pick is laid over `base`.
  */
 export function relationOptions(
   base: Readonly<NpcRelationshipMap>,
   pairs: Readonly<Record<string, SceneRelation>>,
   a: string,
   b: string,
-  people: SetupPeople
+  people: SetupPeople,
+  npcRomance = true
 ): { value: SceneRelation; label: string }[] {
-  const dating = datingOffered(base, pairs, a, b, people)
+  const dating = datingOffered(base, pairs, a, b, people, npcRomance)
   return SCENE_RELATIONS.filter((relation) => relation !== 'dating' || dating).map((relation) => ({
     value: relation,
     label: RELATION_LABELS[relation]

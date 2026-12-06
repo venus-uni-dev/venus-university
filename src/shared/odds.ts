@@ -318,7 +318,10 @@ export const TAKEN_CRUSH_FACTOR = 0.1
 export const COUPLE_CHANCE = 0.5
 
 /** Days after getting together in which an argument costs a couple nothing and nothing parts them. */
-export const HONEYMOON_DAYS = 14
+export const HONEYMOON_DAYS = 7
+
+/** The most a couple's meeting can be to go well, whatever else tilts it. */
+export const COUPLE_UP_CHANCE = 0.4
 
 /** Odds a couple below friends breaks up after an argument; rolled as the slot's pairs settle. */
 export const BREAKUP_CHANCE = 0.25

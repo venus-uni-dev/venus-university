@@ -220,6 +220,20 @@ describe('sendCalls', () => {
     expect(outcome.missing).toEqual([CALL_LABELS.occasions, CALL_LABELS.profiles, CALL_LABELS.classes])
   })
 
+  it('names the failure of a part that fails after every other part has landed', async () => {
+    answering()
+    const pe = (request: StructuredRequest): boolean =>
+      request.user.startsWith('Create 10 physical education')
+    classes = vi.fn(async (request: StructuredRequest) =>
+      pe(request) ? dropped() : classAnswer(request)
+    )
+    bridge()
+    const outcome = await settle(startApplication(ROSTER))
+    expect(outcome.status).toBe('failed')
+    if (outcome.status !== 'failed') return
+    expect(outcome.error.code).toBe('LLM_NETWORK')
+  })
+
   it('sends nothing for a request already answered, and supersedes one that changed', async () => {
     answering()
     const first = held<Result<unknown>>()
@@ -456,6 +470,85 @@ describe('leaveApplication', () => {
     leaveApplication()
     expect((await settle(pending)).status).toBe('cancelled')
     for (const group of groups) expect(cancelGroup).toHaveBeenCalledWith(group)
+    // The cancelled calls come back, as an aborted request does.
+    out.release({ ok: false, error: appError('CANCELLED', 'The job was cancelled.') })
+    await vi.advanceTimersByTimeAsync(0)
+  })
+})
+
+describe('the in-flight cap', () => {
+  /** Ten girls, so the parts the majors free outnumber the slots. */
+  const TEN = Array.from({ length: 10 }, (_, i) =>
+    character({ charId: `girl${i}`, firstName: `Girl${'ABCDEFGHIJ'[i]}`, lastName: 'Rose' })
+  )
+
+  it('keeps sixteen requests out at most, refills a slot as one frees, and holds none past a leave', async () => {
+    useCharacterStore.setState({
+      characters: Object.fromEntries(TEN.map((girl) => [girl.charId, girl])),
+      load: async () => {}
+    })
+    let out = 0
+    let peak = 0
+    const pending = new Map<string, (result: Result<unknown>) => void>()
+    const holding = (answer: (request: StructuredRequest) => Result<unknown>) =>
+      vi.fn(
+        (request: StructuredRequest, group: string) =>
+          new Promise<Result<unknown>>((resolve) => {
+            out += 1
+            peak = Math.max(peak, out)
+            pending.set(group, (result) => {
+              out -= 1
+              resolve(result)
+            })
+          }).then((result) => (result.ok ? answer(request) : result))
+      )
+    /** Answers every request out now. */
+    const answerAll = async (): Promise<void> => {
+      const now = [...pending.values()]
+      pending.clear()
+      for (const answer of now) answer({ ok: true, data: null })
+      await vi.advanceTimersByTimeAsync(0)
+    }
+    const sent = (): number =>
+      occasions.mock.calls.length + profiles.mock.calls.length + classes.mock.calls.length
+    occasions = holding(occasionAnswer)
+    profiles = holding(profileAnswer)
+    classes = holding(classAnswer)
+    cancelGroup = vi.fn(async (group: string) => {
+      pending.get(group)?.({ ok: false, error: appError('CANCELLED', 'The job was cancelled.') })
+      pending.delete(group)
+      return { ok: true, data: undefined }
+    })
+    bridge()
+
+    // The occasions, the majors and the four pools; the majors free 21 more parts.
+    const waiting = startApplication(TEN)
+    expect(out).toBe(6)
+    await answerAll()
+    expect(out).toBe(16)
+
+    // One answered lets exactly one more out.
+    const before = sent()
+    const [group, answer] = [...pending][0]
+    pending.delete(group)
+    answer({ ok: true, data: null })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sent()).toBe(before + 1)
+    expect(out).toBe(16)
+
+    // Leaving with parts still waiting their turn sends none of them, and frees every slot.
+    leaveApplication()
+    expect((await settle(waiting)).status).toBe('cancelled')
+    expect(out).toBe(0)
+    const left = sent()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(sent()).toBe(left)
+
+    const again = startApplication(TEN)
+    expect(out).toBe(6)
+    while (pending.size > 0) await answerAll()
+    expect((await settle(again)).status).toBe('ready')
+    expect(peak).toBe(16)
   })
 })
 

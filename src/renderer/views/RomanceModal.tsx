@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { motion } from 'motion/react'
 import { ROMANCE_LEVELS as LEVELS } from '@shared/relationship'
 import type { Gender, RomanceLevel, RomanceSetting } from '@shared/types'
+import { CheckField } from '../components/CheckField'
 import { StepSquare } from '../components/StepSquare'
 import { TitleTab } from '../components/TitleTab'
 import { useModalShell } from '../components/useModalShell'
@@ -31,9 +32,9 @@ const ROWS: readonly { gender: Gender; label: string }[] = [
 ]
 
 /**
- * Asks how each gender takes to the reader in the playthrough: a first semester's New Game
- * question, asked after the voices, on the note panel. **Dismissing it is confirming it**, as
- * the voices' is.
+ * Asks how each gender takes to the reader in the playthrough, and whether the characters may
+ * fall for each other: a first semester's New Game question, asked after the voices, on the note
+ * panel. **Dismissing it is confirming it**, as the voices' is.
  */
 export function RomanceModal({ theme, initial, onConfirm }: RomanceModalProps): JSX.Element | null {
   const [romance, setRomance] = useState<RomanceSetting>(initial)
@@ -91,6 +92,17 @@ export function RomanceModal({ theme, initial, onConfirm }: RomanceModalProps): 
             </div>
           )
         })}
+
+        <CheckField
+          id="romance-npc"
+          label="Disable NPC romance"
+          checked={romance.npcRomance === false}
+          onChange={(off) =>
+            setRomance(({ npcRomance: _npcRomance, ...levels }) =>
+              off ? { ...levels, npcRomance: false } : levels
+            )
+          }
+        />
 
         <p className="vu-heights-note">
           This setting determines who characters will interact with romantically. 

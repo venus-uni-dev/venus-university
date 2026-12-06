@@ -219,12 +219,14 @@ export interface LoveTopic {
    * the feelings were not mutual.
    */
   seeing?: string | null
+  /** For `brokeUp` alone: she broke up at a later slot's ending than the one his advice was taken at. */
+  later?: true
 }
 
 /** Each love-life topic as the prompt names it beside the texter's key, in the texter's pronouns. */
 const LOVE_TOPIC_PHRASE: Record<
   LoveText['kind'],
-  (p: Pronouns, r: ReaderWords, about: string, seeing?: string | null) => string
+  (p: Pronouns, r: ReaderWords, about: string, seeing?: string | null, later?: true) => string
 > = {
   vent: (p, r, about) => `venting to ${r.him} after an argument with ${about}, whom ${p.they} is dating`,
   crush: (p, r, about) =>
@@ -233,7 +235,8 @@ const LOVE_TOPIC_PHRASE: Record<
     `telling ${r.him} ${p.they} took ${r.his} advice and asked out ${about}, who said yes, so the two of them are dating now`,
   turnedDown: (p, r, about, seeing) =>
     `telling ${r.him} ${p.they} took ${r.his} advice and asked out ${about}, who ${seeing ? `is already dating ${seeing}` : 'does not feel the same way'} and so turned ${p.them} down`,
-  brokeUp: (p, r, about) => `telling ${r.him} ${p.they} took ${r.his} advice and broke up with ${about}`
+  brokeUp: (p, r, about, _seeing, later) =>
+    `telling ${r.him} ${p.they} took ${r.his} advice${later ? ' after all' : ''} and broke up with ${about}`
 }
 
 /** A contact this slot rolled in to text the reader just to talk, about one rolled topic. */
@@ -631,7 +634,7 @@ function reachOutBlock(input: SlotIntroInput): string[] {
       const phrase =
         typeof topic === 'string'
           ? REACH_OUT_TOPIC_PHRASE[topic](PRONOUNS[g], r)
-          : LOVE_TOPIC_PHRASE[topic.kind](PRONOUNS[g], r, topic.about, topic.seeing)
+          : LOVE_TOPIC_PHRASE[topic.kind](PRONOUNS[g], r, topic.about, topic.seeing, topic.later)
       return `- ${charKey} — ${phrase}`
     })
   ]

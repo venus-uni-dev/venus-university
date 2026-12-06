@@ -1102,7 +1102,7 @@ async function fetchSlotIntro(
     if (partner) return fullNameOf(partner)
     return view.charInfo[charId]?.flags?.isLover ? 'the reader' : 'someone else'
   }
-  for (const { charId, kind, about, taken: dating } of pickSlotLoveTexts(
+  for (const { charId, kind, about, taken: dating, later } of pickSlotLoveTexts(
     date,
     time,
     view,
@@ -1119,7 +1119,8 @@ async function fetchSlotIntro(
     const topic = {
       kind,
       about: fullNameOf(other),
-      ...(kind === 'turnedDown' ? { seeing: dating ? seeingOf(about) : null } : {})
+      ...(kind === 'turnedDown' ? { seeing: dating ? seeingOf(about) : null } : {}),
+      ...(later ? { later } : {})
     }
     reachOuts.push(reachOutOf(charKey, character, info, topic, date, time, npcOverlay, view))
   }

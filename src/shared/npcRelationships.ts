@@ -7,6 +7,7 @@ import {
   BREAKUP_CRUSH_FACTOR,
   CONFESSION_ACCEPT_CHANCE,
   COUPLE_CHANCE,
+  COUPLE_UP_CHANCE,
   CRUSH_CHANCE,
   HONEYMOON_DAYS,
   INITIAL_PAIR_SKIP_CHANCE,
@@ -123,6 +124,11 @@ export interface NpcRelationship {
   crushAsked?: string[]
   /** The date the two got together, while they are dating. */
   dating?: number
+  /**
+   * Which of the two the reader told to break up, sorted, while they are still dating; absent
+   * rather than empty. Not carried into the next semester.
+   */
+  urged?: string[]
   /** The date the two last broke up. */
   ended?: number
   /** Whoever of the two was found cheating on the other with the reader, and the day it was last found out; never cleared. */
@@ -394,6 +400,12 @@ export function withCouplesFormed(
   return projected ?? (charInfo as Record<string, CharInfo>)
 }
 
+/** A couple's entry once the two break up on `date`, whatever the reader told either of them gone. */
+function brokenUp(pair: NpcRelationship, date: number): NpcRelationship {
+  const { dating: _dating, urged: _urged, ...rest } = pair
+  return { ...rest, ended: date, encounter: { date, kind: 'brokeUp' } }
+}
+
 /** One character leaving a character she was dating, for the reader. */
 export interface NpcCoupleLeft {
   charId: string
@@ -414,9 +426,8 @@ export function withCouplesLeft(
     const key = pairKeyOf(charId, partner)
     const pair = (next ?? map)[key]
     if (pair?.dating === undefined) continue
-    const { dating: _dating, ...rest } = pair
     next ??= { ...map }
-    next[key] = { ...rest, ended: date, encounter: { date, kind: 'brokeUp' } }
+    next[key] = brokenUp(pair, date)
   }
   return next ?? map
 }
@@ -582,12 +593,13 @@ export function rollMeetingAffinity(rand: () => number = Math.random): number {
 
 /**
  * The odds an encounter between these two goes *well* — where they already stand, and what
- * the two social traits do to it.
+ * the two social traits do to it, held to {@link COUPLE_UP_CHANCE} where they are dating.
  */
 export function affinityUpChance(
   a: Character | undefined,
   b: Character | undefined,
-  affinity: number
+  affinity: number,
+  dating = false
 ): number {
   const base =
     affinity >= FRIENDS_AT
@@ -597,8 +609,11 @@ export function affinityUpChance(
         : UP_PERCENT.warming
   const disagreeable = hasTrait(a, 'Disagreeable') || hasTrait(b, 'Disagreeable')
   const goodNatured = hasTrait(a, 'Good-natured') || hasTrait(b, 'Good-natured')
-  if (disagreeable === goodNatured) return base / 100
-  return (base + (goodNatured ? TRAIT_PERCENT : -TRAIT_PERCENT)) / 100
+  const chance =
+    disagreeable === goodNatured
+      ? base / 100
+      : (base + (goodNatured ? TRAIT_PERCENT : -TRAIT_PERCENT)) / 100
+  return dating ? Math.min(chance, COUPLE_UP_CHANCE) : chance
 }
 
 /** One set of people who were together this slot, as the settle pass reads it. */
@@ -660,6 +675,8 @@ export interface NpcAdviceOutcome {
   result: 'together' | 'turnedDown' | 'brokeUp'
   /** A turn-down given because `about` is dating somebody else and is not open. */
   taken?: true
+  /** A break-up he advised at an earlier slot's ending, not this one. */
+  later?: true
 }
 
 /** Everything one settle decided: the map, and what the texts read off it. */
@@ -757,8 +774,14 @@ function loveLifeOf(
     }
     if (crushElsewhere(a, b) || crushElsewhere(b, a)) odds *= BREAKUP_CRUSH_FACTOR
     if (rand() >= odds) return false
-    const { dating: _dating, ...rest } = next[key]
-    next[key] = { ...rest, ended: date, encounter: { date, kind: 'brokeUp' } }
+    // Whoever he told to break up texts him that she did, however long ago he told her.
+    for (const holder of next[key].urged ?? []) {
+      const other = otherOf(key, holder)
+      if (other === null) continue
+      const later = !urgedNow.has(`${holder}@${key}`)
+      outcomes.push({ charId: holder, about: other, result: 'brokeUp', ...(later ? { later } : {}) })
+    }
+    next[key] = brokenUp(next[key], date)
     return true
   }
 
@@ -773,19 +796,20 @@ function loveLifeOf(
   const argued = new Set<string>()
   /** Each holder turned down this slot, beside the pair key of the one who did it. */
   const refused = new Set<string>()
+  /** Each character he told to break up this slot, beside the pair key of her couple. */
+  const urgedNow = new Set<string>()
+  /** What his advice came to, this slot's and any earlier slot's, that she texts him about. */
+  const outcomes: NpcAdviceOutcome[] = []
 
   // Somebody the reader is dating, and not open, has nobody else in mind.
   for (const charId of readerLovers) if (!open(charId)) dropCrushesOf(charId)
 
   return {
     argued,
+    outcomes,
 
-    /**
-     * The reader's answers to this slot's vents and requests for advice, taken before the
-     * meetings; returns what each came to that she texts him about.
-     */
-    advise(advice: readonly NpcAdvice[]): NpcAdviceOutcome[] {
-      const outcomes: NpcAdviceOutcome[] = []
+    /** The reader's answers to this slot's vents and requests for advice, taken before the meetings. */
+    advise(advice: readonly NpcAdvice[]): void {
       for (const { charId, about, answer } of advice) {
         const key = pairKeyOf(charId, about)
         const pair = next[key]
@@ -794,15 +818,19 @@ function loveLifeOf(
         if (answer === 'breakUp' || answer === 'talk') {
           if (pair.dating === undefined) continue
           const kept = inHoneymoon(pair, date)
+          // She remembers being told to break up until she does, or he tells her to talk it out.
+          const urged = (pair.urged ?? []).filter((holder) => holder !== charId)
+          if (answer === 'breakUp') urged.push(charId)
+          const { urged: _urged, ...rest } = pair
+          const told = urged.length > 0 ? { ...rest, urged: urged.sort() } : rest
           if (answer === 'talk') {
-            next[key] = { ...pair, affinity: clampAffinity(pair.affinity + 1) }
+            next[key] = { ...told, affinity: clampAffinity(pair.affinity + 1) }
             continue
           }
+          urgedNow.add(`${charId}@${key}`)
           // A step down, as an argument is; a couple it leaves below friends may part.
-          next[key] = { ...pair, affinity: kept ? pair.affinity : clampAffinity(pair.affinity - 1) }
-          if (!kept && zoneOf(next[key].affinity) !== 'friends' && rollBreakUp(key, charId, about)) {
-            outcomes.push({ charId, about, result: 'brokeUp' })
-          }
+          next[key] = { ...told, affinity: kept ? pair.affinity : clampAffinity(pair.affinity - 1) }
+          if (!kept && zoneOf(next[key].affinity) !== 'friends') rollBreakUp(key, charId, about)
           settleCrushes(key)
           continue
         }
@@ -838,7 +866,6 @@ function loveLifeOf(
           ...(seeing ? { taken: true as const } : {})
         })
       }
-      return outcomes
     },
 
     /** A meeting that went well for two who already knew each other. */
@@ -955,7 +982,7 @@ export function settleNpcPairsFull(
   const inScene = new Set(cast)
   const love = input.roster ? loveLifeOf(next, { ...input, roster: input.roster }, rand) : null
   // The reader's advice lands before anybody meets, on the map as the slot found it.
-  const outcomes = love && input.advice ? love.advise(input.advice) : []
+  if (love && input.advice) love.advise(input.advice)
 
   // Two strangers who shared the scene have met, whatever else the hour did.
   for (let i = 0; i < cast.length; i++) {
@@ -1001,7 +1028,8 @@ export function settleNpcPairsFull(
           continue
         }
 
-        const up = rand() < affinityUpChance(characters[a], characters[b], current.affinity)
+        const dating = current.dating !== undefined
+        const up = rand() < affinityUpChance(characters[a], characters[b], current.affinity, dating)
         // An argument in a couple's honeymoon is still had, but costs the pair nothing.
         const kept = !up && inHoneymoon(current, date)
         next[key] = {
@@ -1028,5 +1056,5 @@ export function settleNpcPairsFull(
       const [a, b] = key.split('|')
       return { a, b }
     })
-  return { relationships: next, argued, outcomes }
+  return { relationships: next, argued, outcomes: love?.outcomes ?? [] }
 }

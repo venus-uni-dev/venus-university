@@ -289,13 +289,15 @@ export type SetupPeople = Readonly<
 /**
  * `map` with every pair the player set laid over it: each relation but dating first, then each
  * pair set to dating, in key order, as a couple where both may still start dating on what has
- * been laid so far, and as friends where either may not. A couple starts past its honeymoon.
+ * been laid so far, and as friends where either may not or `npcRomance` is off. A couple starts
+ * past its honeymoon.
  */
 function layPairs(
   map: NpcRelationshipMap,
   pairs: Readonly<Record<string, SceneRelation>>,
   date: number,
-  people: SetupPeople
+  people: SetupPeople,
+  npcRomance: boolean
 ): NpcRelationshipMap {
   const dating: string[] = []
   for (const [key, relation] of Object.entries(pairs)) {
@@ -308,7 +310,7 @@ function layPairs(
   for (const key of dating.sort()) {
     const [a, b] = key.split('|')
     map[key] =
-      free(a) && free(b)
+      npcRomance && free(a) && free(b)
         ? { affinity: RELATION_AFFINITY.dating, dating: date - HONEYMOON_DAYS }
         : { affinity: RELATION_AFFINITY.friends }
   }
@@ -340,21 +342,22 @@ export function npcRelationshipsOf(
       every[pairKeyOf(cast[i], cast[j])] = relationOf(pairs, cast[i], cast[j])
     }
   }
-  return layPairs({}, every, date, people)
+  return layPairs({}, every, date, people, true)
 }
 
 /**
  * A rolled or carried pair map with every pair the player set laid over it on `date`:
  * strangers have no entry, the rest stand at their relation's affinity, and a pair set to dating
- * is a couple where {@link layPairs} lets it be one.
+ * is a couple where {@link layPairs} lets it be one, never while `npcRomance` is off.
  */
 export function pairsOver(
   rolled: Readonly<NpcRelationshipMap>,
   pairs: Readonly<Record<string, SceneRelation>>,
   date = 0,
-  people: SetupPeople = {}
+  people: SetupPeople = {},
+  npcRomance = true
 ): NpcRelationshipMap {
-  return layPairs({ ...rolled }, pairs, date, people)
+  return layPairs({ ...rolled }, pairs, date, people, npcRomance)
 }
 
 /**
@@ -364,9 +367,10 @@ export function pairsOver(
 export function pairsAsLaid(
   base: Readonly<NpcRelationshipMap>,
   pairs: Readonly<Record<string, SceneRelation>>,
-  people: SetupPeople
+  people: SetupPeople,
+  npcRomance = true
 ): Record<string, SceneRelation> {
-  const laid = pairsOver(base, pairs, 0, people)
+  const laid = pairsOver(base, pairs, 0, people, npcRomance)
   let shown: Record<string, SceneRelation> | null = null
   for (const [key, relation] of Object.entries(pairs)) {
     if (relation !== 'dating' || laid[key]?.dating !== undefined) continue
@@ -377,16 +381,18 @@ export function pairsAsLaid(
 }
 
 /**
- * Whether `a` and `b` may be set to dating over `base` and the other picks: both may still
- * start dating once every other pair is laid.
+ * Whether `a` and `b` may be set to dating over `base` and the other picks: `npcRomance` is on
+ * and both may still start dating once every other pair is laid.
  */
 export function datingOffered(
   base: Readonly<NpcRelationshipMap>,
   pairs: Readonly<Record<string, SceneRelation>>,
   a: string,
   b: string,
-  people: SetupPeople
+  people: SetupPeople,
+  npcRomance = true
 ): boolean {
+  if (!npcRomance) return false
   const { [pairKeyOf(a, b)]: _own, ...others } = pairs
   const laid = pairsOver(base, others, 0, people)
   delete laid[pairKeyOf(a, b)]

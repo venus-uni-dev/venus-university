@@ -855,6 +855,17 @@ describe('romanceOf', () => {
       male: 'all'
     })
   })
+
+  it('keeps NPC romance off only where the record says false', () => {
+    expect(romanceOf({ romance: { female: 'all', male: 'none', npcRomance: false } })).toEqual({
+      female: 'all',
+      male: 'none',
+      npcRomance: false
+    })
+    for (const npcRomance of [true, 'false', 0, null]) {
+      expect(romanceOf({ romance: { ...DEFAULT_ROMANCE, npcRomance } })).toEqual(DEFAULT_ROMANCE)
+    }
+  })
 })
 
 /** Who she is attracted to in play, which the crush roll and the writer's line both read. */
@@ -887,6 +898,13 @@ describe('attraction', () => {
     expect(npcAttractionOf(lesbian, undefined, everyone)).toEqual(both)
     // All attracted is about the reader alone: it adds nothing between two characters.
     expect(npcAttractionOf(lesbian, undefined, ALL_ROMANCE)).toEqual(lesbian.attractedTo)
+  })
+
+  it('makes her attracted to no other character with NPC romance off, the reader untouched', () => {
+    const lesbian = { ...character(), attractedTo: { female: true, male: false } }
+    const off = { female: 'everyone', male: 'everyone', npcRomance: false } as const
+    expect(npcAttractionOf(lesbian, undefined, off)).toEqual({ female: false, male: false })
+    expect(attractionInPlay(lesbian, undefined, off, 'he')).toEqual({ female: true, male: true })
   })
 })
 

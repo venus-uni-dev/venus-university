@@ -195,6 +195,7 @@ function groupOf(jobId: string): string {
  */
 function unbilled(code: string): boolean {
   return (
+    code === 'LLM_IN_FLIGHT_BUDGET' ||
     code === 'LLM_NETWORK' ||
     code === 'LLM_HTTP' ||
     code === 'LLM_RATE_LIMITED' ||

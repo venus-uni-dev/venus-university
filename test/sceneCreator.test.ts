@@ -137,6 +137,13 @@ describe('scene creator setup projects onto what the game reads', () => {
     expect(pairsAsLaid({}, picks, people)).toEqual({ 'a|b': 'dating', 'a|c': 'friends' })
     const held = { 'a|b': 'dating' } as const
     expect(pairsAsLaid({}, held, people)).toBe(held)
+
+    // With NPC romance off nobody is laid or offered as a couple; a carried one stays as it was.
+    const off = pairsOver({ 'c|d': { affinity: 2, dating: -40 } }, held, 10, people, false)
+    expect(off['a|b']).toEqual({ affinity: 5 })
+    expect(off['c|d']).toEqual({ affinity: 2, dating: -40 })
+    expect(datingOffered({}, {}, 'c', 'e', people, false)).toBe(false)
+    expect(pairsAsLaid({}, held, people, false)).toEqual({ 'a|b': 'friends' })
   })
 
   it('whoever she is set to date she is attracted to', () => {

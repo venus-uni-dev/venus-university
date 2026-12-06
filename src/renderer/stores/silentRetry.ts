@@ -9,10 +9,12 @@ const SILENT_BACKOFF_MS = [1000, 2000, 4000, 8000, 16000]
 /**
  * The error taxonomy's retryable tier — what a silent resend can plausibly fix.
  * `LLM_CREDITS_DEPLETED` is left out on purpose: a resend cannot refill an empty
- * balance, so it goes straight to the modal.
+ * balance, so it goes straight to the modal. `LLM_IN_FLIGHT_BUDGET` is in: a router's budget for
+ * requests already out frees up as they settle.
  */
 function silentlyRetryable(code: string): boolean {
   return (
+    code === 'LLM_IN_FLIGHT_BUDGET' ||
     code === 'LLM_NETWORK' ||
     code === 'LLM_HTTP' ||
     code === 'LLM_TRUNCATED' ||

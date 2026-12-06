@@ -1515,7 +1515,8 @@ export interface LoveTextInput {
  * Who texts the reader about her love life as `(date, time)` opens, each by charId with what it is
  * about: a girl saying how his advice went first, then at most one venting about her partner or
  * asking about her crush. None in `taken`, and each a contact of his on the roster. A turn-down
- * given because her crush is dating somebody else carries its outcome's `taken`.
+ * given because her crush is dating somebody else carries its outcome's `taken`, and a break-up
+ * he advised at an earlier slot its `later`.
  */
 export function pickSlotLoveTexts(
   date: number,
@@ -1523,11 +1524,11 @@ export function pickSlotLoveTexts(
   view: SlotAskerView,
   taken: ReadonlySet<string>,
   love: LoveTextInput
-): Array<LoveText & Pick<NpcAdviceOutcome, 'charId' | 'taken'>> {
+): Array<LoveText & Pick<NpcAdviceOutcome, 'charId' | 'taken' | 'later'>> {
   const game = useGameStore.getState()
   const conversations = game.bunnyboard.conversations
   const busy = new Set(taken)
-  const picked: Array<LoveText & Pick<NpcAdviceOutcome, 'charId' | 'taken'>> = []
+  const picked: Array<LoveText & Pick<NpcAdviceOutcome, 'charId' | 'taken' | 'later'>> = []
   /** A contact on the roster nobody has texting him about anything else this slot. */
   const reachable = (charId: string): boolean =>
     !busy.has(charId) &&
@@ -1535,17 +1536,28 @@ export function pickSlotLoveTexts(
     isFeedContact(view.charInfo[charId]) &&
     !conversations[charId]?.pendingHangout
 
-  for (const { charId, about, result, taken: seeing } of love.outcomes) {
-    if (!reachable(charId)) continue
+  /** She trusts him, as she must to tell him about her love life. */
+  const trusting = (charId: string): boolean => {
+    const info = view.charInfo[charId]
+    return info !== undefined && isTrusted(affectionFor(info, date, game.characters[charId]))
+  }
+
+  for (const { charId, about, result, taken: seeing, later } of love.outcomes) {
+    // A break-up he advised at an earlier slot is told him only while she still trusts him.
+    if (!reachable(charId) || (later && !trusting(charId))) continue
     busy.add(charId)
-    picked.push({ charId, about, kind: result, ...(seeing ? { taken: seeing } : {}) })
+    picked.push({
+      charId,
+      about,
+      kind: result,
+      ...(seeing ? { taken: seeing } : {}),
+      ...(later ? { later } : {})
+    })
   }
 
   /** Free to text him about this now: trusted, no plan with him this slot, not in class or at work. */
   const free = (charId: string): boolean => {
-    if (!reachable(charId)) return false
-    const info = view.charInfo[charId]
-    if (!info || !isTrusted(affectionFor(info, date, game.characters[charId]))) return false
+    if (!reachable(charId) || !trusting(charId)) return false
     return !plannedWith(charId, date, time, view.events) && !charBusyNow(charId, date, time)
   }
   const map = view.npcRelationships

@@ -554,10 +554,34 @@ describe('the settle with love lives', () => {
     expect(parted.relationships[AO]).toEqual({ affinity: 3, ended: 40, encounter: { date: 40, kind: 'brokeUp' } })
     expect(parted.outcomes).toEqual([{ charId: 'a', about: 'o', result: 'brokeUp' }])
     const stayed = settle(couple, [{ charId: 'a', about: 'o', answer: 'breakUp' }], () => 0.99)
-    expect(stayed.relationships[AO]).toEqual({ affinity: 3, dating: 0 })
+    expect(stayed.relationships[AO]).toEqual({ affinity: 3, dating: 0, urged: ['a'] })
     expect(stayed.outcomes).toEqual([])
     // Inside a honeymoon it costs them nothing.
-    expect(settle({ [AO]: { affinity: 1, dating: 35 } }, [{ charId: 'a', about: 'o', answer: 'breakUp' }], () => 0).relationships[AO]).toEqual({ affinity: 1, dating: 35 })
+    expect(settle({ [AO]: { affinity: 1, dating: 35 } }, [{ charId: 'a', about: 'o', answer: 'breakUp' }], () => 0).relationships[AO]).toEqual({ affinity: 1, dating: 35, urged: ['a'] })
+  })
+
+  it('has a couple he told to break up at an earlier ending tell him when it does, unless he told her to talk it out since', () => {
+    const AO = pairKeyOf('a', 'o')
+    const urged = { [AO]: { affinity: 3, dating: 0, urged: ['a'] } }
+    const groups = [{ kind: 'class' as const, ref: 'HUM101', members: ['a', 'o'] }]
+    // The meeting goes badly, then the break-up roll lands.
+    const dice = () => {
+      const rolls = [0.99, 0]
+      return () => rolls.shift() ?? 0.99
+    }
+    const settle = (advice: NpcAdvice[]) =>
+      settleNpcPairsFull(
+        { date: 40, relationships: urged, cast: [], groups, characters, roster: ids, attraction, advice },
+        dice()
+      )
+
+    const parted = settle([])
+    expect(parted.relationships[AO]).toEqual({ affinity: 2, ended: 40, encounter: { date: 40, kind: 'brokeUp' } })
+    expect(parted.outcomes).toEqual([{ charId: 'a', about: 'o', result: 'brokeUp', later: true }])
+
+    const talked = settle([{ charId: 'a', about: 'o', answer: 'talk' }])
+    expect(talked.relationships[AO]).toEqual({ affinity: 3, ended: 40, encounter: { date: 40, kind: 'brokeUp' } })
+    expect(talked.outcomes).toEqual([])
   })
 
   it('holds every rule with his advice fed in, and reports only couples who argued and stayed together', () => {
@@ -643,7 +667,7 @@ describe('readerCrushFactorOf', () => {
   it('stops a crush while she is happy, cuts it while rocky, and leaves the single and the open alone', () => {
     const happy = { [AM]: { affinity: 5, dating: 0 } }
     const rocky = { [AM]: { affinity: 1, dating: 0 } }
-    const honeymoon = { [AM]: { affinity: 1, dating: 30 } }
+    const honeymoon = { [AM]: { affinity: 1, dating: 40 - HONEYMOON_DAYS + 1 } }
     expect(readerCrushFactorOf({}, 'a', character(), 40)).toBe(1)
     expect(readerCrushFactorOf(happy, 'a', character(), 40)).toBe(0)
     expect(readerCrushFactorOf(honeymoon, 'a', character(), 40)).toBe(0)

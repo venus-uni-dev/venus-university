@@ -162,16 +162,19 @@ interface PaneProps {
 }
 
 /**
- * What decides who on `roster` may be set to dating: the pairs a New Game+ carries, and each
+ * What decides who on `roster` may be set to dating: whether the playthrough's romance, where it
+ * is known yet, lets characters date each other at all, the pairs a New Game+ carries, and each
  * girl's traits with whether she is the reader's lover and shares him — set here for a newcomer,
  * carried for a returning girl.
  */
 function useDatingSetup(roster: readonly Character[]): {
   base: NpcRelationshipMap
   people: SetupPeople
+  npcRomance: boolean
 } {
   const girls = useApplicationStore((s) => s.application?.girls)
   const carry = useApplicationStore((s) => s.application?.continued?.carry)
+  const npcRomance = useApplicationStore((s) => s.application?.romance?.npcRomance !== false)
   return useMemo(() => {
     const people: Record<string, NonNullable<SetupPeople[string]>> = {}
     for (const character of roster) {
@@ -186,8 +189,8 @@ function useDatingSetup(roster: readonly Character[]): {
         flags: { isLover: milestones.lovers, harem: milestones.agreed_to_harem }
       }
     }
-    return { base: carry?.npcRelationships ?? {}, people }
-  }, [roster, girls, carry])
+    return { base: carry?.npcRelationships ?? {}, people, npcRomance }
+  }, [roster, girls, carry, npcRomance])
 }
 
 /**
@@ -224,7 +227,7 @@ const ProfilePane = memo(function ProfilePane({ character, roster, onOpen }: Pan
   const memories = writtenStartMemories(girl).length
   // Each pair as it will be laid: a Dating that cannot hold reads as Friends.
   const dating = useDatingSetup(roster)
-  const laid = pairsAsLaid(dating.base, pairs ?? {}, dating.people)
+  const laid = pairsAsLaid(dating.base, pairs ?? {}, dating.people, dating.npcRomance)
 
   return (
     <>
@@ -548,7 +551,14 @@ const ProfilePane = memo(function ProfilePane({ character, roster, onOpen }: Pan
                     label={`${name} and ${masked.has(other.charId) ? UNKNOWN_NAME : other.firstName}`}
                     value={relation ?? ''}
                     options={withBlank(
-                      relationOptions(dating.base, laid, charId, other.charId, dating.people)
+                      relationOptions(
+                        dating.base,
+                        laid,
+                        charId,
+                        other.charId,
+                        dating.people,
+                        dating.npcRomance
+                      )
                     )}
                     onChange={(value) =>
                       updateApplication((d) => {

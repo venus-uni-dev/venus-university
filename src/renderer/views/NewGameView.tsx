@@ -631,7 +631,8 @@ export function NewGameView(): JSX.Element {
 
     // Who already knows whom, the pairs the player set laid over the roll; after the schedules,
     // since the roll reads the year off them. A pair set to dating starts on day 0 as a couple
-    // where each may date, off how she starts with the reader.
+    // where each may date, off how she starts with the reader, and as friends where the romance
+    // New Game asked turned NPC romance off.
     const npcRelationships = pairsOver(
       rollInitialNpcRelationships(
         roster.map((c) => ({ charId: c.charId, year: perChar[c.charId]?.year ?? 1 }))
@@ -640,7 +641,8 @@ export function NewGameView(): JSX.Element {
       0,
       Object.fromEntries(
         roster.map((c) => [c.charId, { character: c, flags: starts[c.charId]?.flags }])
-      )
+      ),
+      romance?.npcRomance !== false
     )
     const rosterById = Object.fromEntries(roster.map((c) => [c.charId, c]))
     // A girl who gave him her number before the semester earns him BunnyMap as one who gave it

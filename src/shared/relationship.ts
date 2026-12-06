@@ -894,8 +894,20 @@ function romanceLevelOf(value: unknown): RomanceLevel {
 export function romanceOf(record: { romance?: unknown } | null | undefined): RomanceSetting {
   const held = record?.romance
   const stored = typeof held === 'object' && held !== null ? (held as Record<string, unknown>) : {}
-  return { female: romanceLevelOf(stored.female), male: romanceLevelOf(stored.male) }
+  return {
+    female: romanceLevelOf(stored.female),
+    male: romanceLevelOf(stored.male),
+    ...(stored.npcRomance === false ? { npcRomance: false as const } : {})
+  }
 }
+
+/** Two romance settings that say the same thing. */
+export function sameRomance(a: RomanceSetting, b: RomanceSetting): boolean {
+  return a.female === b.female && a.male === b.male && a.npcRomance === b.npcRomance
+}
+
+/** Nobody, as a character is attracted among the others where NPC romance is off. */
+const NOBODY: Attraction = { female: false, male: false }
 
 /** Attracted to both genders, which is what `everyone` makes of her. */
 const EVERYONE: Attraction = { female: true, male: true }
@@ -919,14 +931,16 @@ export function attractionInPlay(
 }
 
 /**
- * Who she is attracted to among the other characters: both genders where her gender's level is
- * `everyone`, else what the playthrough settled for her, else her record. `all` adds nothing.
+ * Who she is attracted to among the other characters: nobody where the playthrough turned NPC
+ * romance off, both genders where her gender's level is `everyone`, else what the playthrough
+ * settled for her, else her record. `all` adds nothing.
  */
 export function npcAttractionOf(
   c: Pick<Character, 'gender' | 'attractedTo'> | null | undefined,
   info: Pick<CharInfo, 'attractedTo'> | undefined,
   romance: RomanceSetting
 ): Attraction {
+  if (romance.npcRomance === false) return { ...NOBODY }
   if (romance[genderOf(c)] === 'everyone') return { ...EVERYONE }
   return asAttraction(info?.attractedTo) ?? attractionOf(c)
 }
