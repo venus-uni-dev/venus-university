@@ -612,6 +612,7 @@ export async function sendMessage(charId: string, text: string): Promise<void> {
         charHaunt: charStandingHauntNow(charId),
         // The one absence a thread survives, so her block has to say it.
         springBreakAway: game.springBreakAway,
+        graduating: game.graduating,
         // The one day a graduate's thread is from somebody in town.
         ...(visitor ? { homecomingVisitor: visitor } : {}),
         ages: agesNow([charId]),

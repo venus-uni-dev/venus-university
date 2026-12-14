@@ -57,10 +57,11 @@ export function sendsSpringBreakNotice(info: CharInfo | undefined, affection: nu
 /**
  * The one sentence a character's spring break earns, from the notice through to the Saturday
  * after they are back, naming the reader outright where the reader's pronoun would read as theirs.
+ * A graduate, long gone from campus, earns none.
  */
 export function springBreakLines(
   who: Pick<Character, 'firstName' | 'gender'>,
-  plans: string | undefined,
+  info: CharInfo | undefined,
   away: readonly string[] | null | undefined,
   charId: string,
   date: number,
@@ -69,7 +70,8 @@ export function springBreakLines(
   const { firstName } = who
   const g = genderOf(who)
   const p = PRONOUNS[g]
-  if (!away) return []
+  if (!away || info?.pursuing !== undefined) return []
+  const plans = info?.springBreakPlans
   if (date < SPRING_BREAK_NOTICE || date >= SPRING_BREAK_FORGET) return []
 
   if (!away.includes(charId)) {

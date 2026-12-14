@@ -1163,9 +1163,15 @@ async function fetchSlotIntro(
     view.charInfo,
     date,
     game.calendar.season,
-    { relationships: view.npcRelationships, present },
-    undefined,
-    visitor ?? undefined
+    {
+      relations: { relationships: view.npcRelationships, present },
+      visitor: visitor ?? undefined,
+      time,
+      // The pick this opening sends, so the slot that makes it already says who is going.
+      springBreakAway: springBreakPick ?? game.springBreakAway,
+      graduating: game.graduating,
+      readerPronouns: game.playerPronouns
+    }
   )
 
   // What is going on today, read once: the rumor is drawn only for a slot with neither an

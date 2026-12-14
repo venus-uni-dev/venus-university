@@ -282,6 +282,8 @@ export const openaiAdapter: LlmAdapter = {
         reasoning_effort: thinkingLevel,
         // Top level, and only where the player picked one: a server that knows no tiers may refuse it.
         ...(serviceTier ? { service_tier: serviceTier } : {}),
+        // The routing key that keeps calls sharing a prefix on one cache, only where the host takes it.
+        ...(provider.promptCacheKey && request.cacheKey ? { prompt_cache_key: request.cacheKey } : {}),
         // A chat-completions server that names no cap of its own answers in a few hundred
         // tokens; sent so a reply that ran out of room is unambiguous when read back, and the
         // player's own cap where one is set.

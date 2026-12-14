@@ -136,6 +136,8 @@ export interface ProviderConfig {
   serviceTiers: readonly ServiceTier[]
   /** Where to get a key; the custom endpoint has no one place. */
   keyUrl?: string
+  /** Whether a call carries its cacheKey as `prompt_cache_key`, a field a server that does not know it may refuse. */
+  promptCacheKey?: boolean
 }
 
 /**
@@ -325,6 +327,9 @@ export function providerFor(apiProvider: ProviderApi): ProviderConfig {
   return PROVIDERS[apiProvider] ?? PROVIDERS.gemini
 }
 
+/** The hosts known to take `prompt_cache_key`, keeping the calls that share one on one cache. */
+const PROMPT_CACHE_KEY_HOSTS = ['https://api.openai.com', 'https://openrouter.ai']
+
 /**
  * The provider a call runs against: the table entry, with the custom endpoint's root taken
  * off the settings. `providerFor` is what Settings reads; this is what the transports read.
@@ -332,7 +337,12 @@ export function providerFor(apiProvider: ProviderApi): ProviderConfig {
 export function providerToRun(settings: Settings): ProviderConfig {
   const provider = providerFor(settings.apiProvider)
   if (provider.api !== 'openai') return provider
-  return { ...provider, baseUrl: normalizeEndpoint(settings.endpointUrl ?? '') }
+  const baseUrl = normalizeEndpoint(settings.endpointUrl ?? '')
+  return {
+    ...provider,
+    baseUrl,
+    promptCacheKey: PROMPT_CACHE_KEY_HOSTS.some((host) => sameEndpointHost(baseUrl, host))
+  }
 }
 
 /** A provider's default model — the one it names, or its first entry; any id off an empty table. */

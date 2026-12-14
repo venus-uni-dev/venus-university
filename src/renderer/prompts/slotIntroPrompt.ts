@@ -695,7 +695,7 @@ function characterBlock(input: SlotIntroInput): string[] {
       // What she is doing with the break: a girl off campus has no location to report.
       ...springBreakLines(
         character,
-        info.springBreakPlans,
+        info,
         input.springBreakAway,
         character.charId,
         input.date,
@@ -773,6 +773,9 @@ export function buildSlotIntroPrompt(
   const rf = readerAmongCast(input.readerPronouns)
 
   const user = [
+    'READER',
+    reader,
+    '',
     'OPENING LINE',
     input.opening,
     '',
@@ -881,14 +884,12 @@ export function buildSlotIntroPrompt(
   ].join('\n')
 
   return {
+    // Persona and setting alone, so it holds for the playthrough; READER opens the user message.
     system: [
       personaFor(input.lessNsfwText, input.readerPronouns),
       '',
       'SETTING',
-      setting,
-      '',
-      'READER',
-      reader
+      setting
     ].join('\n'),
     user,
     schema: SCHEMA,

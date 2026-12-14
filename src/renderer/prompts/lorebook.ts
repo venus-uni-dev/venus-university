@@ -8,8 +8,8 @@
 import { fullDescriptionOf, kindSentenceOf } from '@shared/academics'
 import { slotFullLabel, yearLabel } from '@shared/classes'
 import { dormSentence } from '@shared/dorms'
-import { genderOf, PRONOUNS, type Pronouns } from '@shared/gender'
-import { jobDefOf, slotFromId } from '@shared/jobs'
+import { genderOf, PRONOUNS, type Pronouns, type ReaderPronouns } from '@shared/gender'
+import { globalSlotOf, jobDefOf, slotFromId } from '@shared/jobs'
 import { editOf, type LorebookRecord } from '@shared/lorebookRecord'
 import {
   npcBestFriendOf,
@@ -24,12 +24,16 @@ import {
   type CharInfo,
   type Character,
   type ClassEntry,
-  type Season
+  type Season,
+  type TimeSlot
 } from '@shared/types'
+import { herColdLine } from './colds'
 import { formatGameDate } from './gameDate'
+import { graduationCastLines } from './graduation'
 import { homecomingVisitSentence } from './homecoming'
 import { npcStandingLine } from './npcRelationship'
 import { readerStandingLine } from './relationship'
+import { springBreakLines } from './springBreak'
 
 /** One lorebook entry: what triggers it, and what gets injected when it does. */
 export interface LoreEntry {
@@ -402,8 +406,8 @@ function absentNote(firstName: string, p: Pronouns): string {
 
 /**
  * The roster characters `scanned` mentions, one paragraph each — who she is, what she
- * looks like, how she behaves, where she stands with the cast and the reader, and the plans
- * she has with him.
+ * looks like, how she behaves, any cold she has, where she stands with the cast and the reader,
+ * the plans she has with him, where she spends spring break and whether she graduates.
  */
 export function characterLore(
   scanned: string,
@@ -411,9 +415,7 @@ export function characterLore(
   charInfo: Record<string, CharInfo>,
   date: number,
   season: Season,
-  relations?: LoreRelations,
-  plans?: LorePlans,
-  visitor?: string
+  ctx: LoreContext
 ): string[] {
   return characterParagraphs(
     roster.filter((character) =>
@@ -422,9 +424,7 @@ export function characterLore(
     charInfo,
     date,
     season,
-    relations,
-    plans,
-    visitor
+    ctx
   )
 }
 
@@ -434,11 +434,9 @@ export function characterLoreForIds(
   charInfo: Record<string, CharInfo>,
   date: number,
   season: Season,
-  relations?: LoreRelations,
-  plans?: LorePlans,
-  visitor?: string
+  ctx: LoreContext
 ): string[] {
-  return characterParagraphs(mentions, charInfo, date, season, relations, plans, visitor)
+  return characterParagraphs(mentions, charInfo, date, season, ctx)
 }
 
 /**
@@ -474,6 +472,22 @@ export interface LoreRelations {
 
 /** Each character's plans with the reader still ahead, one sentence apiece, keyed by charId. */
 export type LorePlans = Readonly<Record<string, readonly string[]>>
+
+/** What a character entry reads off the prompt beyond the save's own records. */
+export interface LoreContext {
+  relations?: LoreRelations
+  plans?: LorePlans
+  /** The graduate back in town for Homecoming, if any. */
+  visitor?: string
+  /** The slot's half of the day, which places a cold. */
+  time: TimeSlot
+  /** Who leaves campus for spring break, or null before the pick has run. */
+  springBreakAway: readonly string[] | null | undefined
+  /** Who graduates at this semester's ceremony, by charId. */
+  graduating: readonly string[]
+  /** The pronouns the reader goes by. */
+  readerPronouns: ReaderPronouns
+}
 
 /**
  * Where a described character stands with everybody the prompt is about on `date`, in
@@ -511,18 +525,18 @@ function appearanceSentence(character: Character, p: Pronouns): string {
 }
 
 /**
- * The paragraph itself, shared by both entry points so they cannot drift. `visitor` is the
- * graduate back in town for Homecoming, if any.
+ * The paragraph itself, shared by both entry points so they cannot drift. Her cold, spring
+ * break and graduation are said in the sentences her own cast entry carries.
  */
 function characterParagraphs(
   characters: readonly Character[],
   charInfo: Record<string, CharInfo>,
   date: number,
   season: Season,
-  relations?: LoreRelations,
-  plans?: LorePlans,
-  visitor?: string
+  ctx: LoreContext
 ): string[] {
+  const { relations, plans, visitor } = ctx
+  const slot = globalSlotOf(date, ctx.time)
   const lines: string[] = []
   for (const character of characters) {
     const info = charInfo[character.charId]
@@ -536,20 +550,42 @@ function characterParagraphs(
     // A graduate's life since, where anybody else's year, major and dorm would be.
     const away =
       character.charId === visitor ? homecomingVisitSentence(g) : `${p.They} is out of town.`
-    const who =
-      info.pursuing !== undefined
-        ? `${fullNameOf(character)} graduated from Venus University, where ${p.they} majored in ${info.major}, moved away from Veridan, and is now ${info.pursuing}. ${away}`
-        : `${fullNameOf(character)} is a ${yearLabel(info.year).toLowerCase()} majoring in ${info.major}.`
+    const graduate = info.pursuing !== undefined
+    const who = graduate
+      ? `${fullNameOf(character)} graduated from Venus University, where ${p.they} majored in ${info.major}, moved away from Veridan, and is now ${info.pursuing}. ${away}`
+      : `${fullNameOf(character)} is a ${yearLabel(info.year).toLowerCase()} majoring in ${info.major}.`
+    const cold = herColdLine(character, info.cold, slot)
+    // A graduate is long gone, so neither the break nor the ceremony keeps her anywhere.
+    const leaving = graduate
+      ? []
+      : [
+          ...springBreakLines(
+            character,
+            info,
+            ctx.springBreakAway,
+            character.charId,
+            date,
+            ctx.readerPronouns
+          ),
+          ...graduationCastLines(
+            character.firstName,
+            date,
+            season,
+            ctx.graduating.includes(character.charId)
+          )
+        ]
     lines.push(
       who +
         transferLines(character, info, season).map((line) => ` ${line}`).join('') +
         appearanceSentence(character, p) +
-        (info.pursuing !== undefined ? '' : dormSentence(info.dorm, g)) +
+        (graduate ? '' : dormSentence(info.dorm, g)) +
         `${employer ? ` ${p.They} works part-time at ${employer}.` : ''}` +
-        ` ${character.personality} ${absentNote(character.firstName, p)}` +
+        ` ${character.personality}` +
+        `${cold ? ` ${cold}` : ''}` +
+        ` ${absentNote(character.firstName, p)}` +
         standingSentences(character, relations, date) +
         `${reader ? ` ${reader}` : ''}` +
-        (plans?.[character.charId] ?? []).map((plan) => ` ${plan}`).join('')
+        [...(plans?.[character.charId] ?? []), ...leaving].map((line) => ` ${line}`).join('')
     )
   }
   return lines

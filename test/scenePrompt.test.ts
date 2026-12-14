@@ -334,8 +334,9 @@ describe('ledgerTranscriptOf', () => {
 })
 
 /**
- * A CG belongs to a girl standing on the stage alone, and the schema is the whole of what
- * offers her one: a `cg:` the enum does not carry cannot be written at all.
+ * The schema carries the cast's CGs for the whole scene, so it stays the same as girls come and
+ * go: a `cg:` the enum does not carry cannot be written at all, and the sanitizer holds one it
+ * does carry to a girl standing on the stage alone.
  */
 describe('buildScenePrompt — the CG gate', () => {
   /** The stage directions the built schema offers, or none where it offers no `actions` at all. */
@@ -355,15 +356,16 @@ describe('buildScenePrompt — the CG gate', () => {
 
   const READY = { 'char-1': true, 'char-2': true }
 
-  it('offers a two-girl cast her CGs once the stage is down to her', () => {
+  it('offers a two-girl cast its CGs', () => {
     const actions = actionsFor([sarah, mina], { onStage: ['char-1'], cgReady: READY })
     expect(actions).toContain(cgAction('sex'))
     expect(actions).toContain(cgAction('sex_after'))
   })
 
-  it('offers none while both of them are standing on it', () => {
-    const actions = actionsFor([sarah, mina], { onStage: ['char-1', 'char-2'], cgReady: READY })
-    expect(actions.filter((action) => action.startsWith('cg:'))).toEqual([])
+  it('offers the same actions whoever is standing on it', () => {
+    const alone = actionsFor([sarah, mina], { onStage: ['char-1'], cgReady: READY })
+    const both = actionsFor([sarah, mina], { onStage: ['char-1', 'char-2'], cgReady: READY })
+    expect(both).toEqual(alone)
   })
 
   // An opening: the cast is drawn but nobody has been shown yet, and the sanitizer is what
