@@ -20,7 +20,7 @@ import {
   validateProfileDraft,
   type ProfileGenReply
 } from '../src/renderer/prompts/profilePrompt'
-import { character, charInfo } from './fixtures'
+import { character, charInfo, lcg } from './fixtures'
 
 /**
  * What New Game composes out of its banked parts and the player's own values, and when a banked
@@ -241,6 +241,9 @@ describe('composeApplication', () => {
       }
     })
 
+    // The deal is pinned, since a free one can put both Biology classes in the slots her interest
+    // class and PE take.
+    vi.spyOn(Math, 'random').mockImplementation(lcg(1))
     const semester = composeApplication(draft, ROSTER, WORLD)
 
     expect(semester.occasions.map((o) => o.title)).toEqual(['The Lantern Ball', 'Kite Day'])
