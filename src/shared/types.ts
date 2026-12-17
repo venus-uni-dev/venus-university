@@ -1088,6 +1088,24 @@ export interface Conversation {
   declined?: number
   /** A lover he turned down by text, whose memory of it is still owed. */
   turnedDown?: true
+  /**
+   * How he answered her reminder about a plan, No or Reschedule, whose memory is still owed
+   * unless he spends the slot with her: the plan it was about, by id and by title.
+   */
+  planAnswer?: PlanAnswer
+}
+
+/** His No or Reschedule to her reminder about a plan, kept until the slot's scene starts. */
+export interface PlanAnswer {
+  kind: 'cancelled' | 'rescheduled'
+  eventId: string
+  title: string
+}
+
+/** A plan's penalty one attendee took at a scene start, said once at its ending. */
+export interface PlanSnub {
+  charId: string
+  kind: 'ghosted' | 'cancelled' | 'rescheduled'
 }
 
 /** A love-life text standing its answers: `about` is her partner for a vent, her crush otherwise. */
@@ -1412,10 +1430,20 @@ export interface SceneState {
    */
   ignoredInvites?: string[]
   /**
+   * The charIds whose invitation or reminder he put away with No and never texted about —
+   * threads the slot's texting ledger must not read — or absent when there were none.
+   */
+  declinedInvites?: string[]
+  /**
    * The charIds he turned down by text before this scene, said once each at its ending, or
    * absent when he turned nobody down.
    */
   turnedDownInvites?: string[]
+  /**
+   * Who this scene's start stood up, cancelled on or rescheduled on a plan with, said once each
+   * at its ending; absent when it was nobody.
+   */
+  planSnubs?: PlanSnub[]
   /**
    * The charIds who vented to him by text and got no answer before this scene, whose texting
    * memory of it the scene start filed, said once each at its ending; absent when there were none.

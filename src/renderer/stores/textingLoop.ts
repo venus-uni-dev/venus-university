@@ -11,7 +11,8 @@ import type {
   EventCancellation,
   EverydayAsk,
   InviteKind,
-  Occasion
+  Occasion,
+  PlanSnub
 } from '@shared/types'
 import { gpaOf, gradedCourses, kindOf } from '@shared/academics'
 import {
@@ -26,6 +27,7 @@ import { isRainedOut, weatherAt } from '@shared/weather'
 import { genderOf, pronounsOf } from '@shared/gender'
 import {
   affectionFor,
+  cancelledPlanDesc,
   contactInfoLine,
   dispositionOf,
   emptyFlags,
@@ -34,6 +36,7 @@ import {
   ignoredVentDesc,
   isPositive,
   isTrusted,
+  rescheduledPlanDesc,
   turnedDownDesc
 } from '@shared/relationship'
 import { requestAcceptChance } from '@shared/feed'
@@ -744,13 +747,15 @@ async function runReply(
 /**
  * An ask-out he answered by text and nothing came of: her streak grows, the occasion she asked
  * him to is filed as turned down, and a lover carries the memory of it. Nothing is filed
- * against him for having replied at all.
+ * against him for having replied at all, nor for texting about her reminder of a plan.
  */
 function settleAnsweredInvitation(charId: string, occasionId?: string): void {
   if (useBunnyboardStore.getState().armedHangout?.charId === charId) return
   const game = useGameStore.getState()
   // She asked again inside the same exchange, so there is nothing to have declined.
   if (game.bunnyboard.conversations[charId]?.pendingHangout) return
+  // A reminder is no invitation: his No or Reschedule to it is what the scene start settles.
+  if (plannedWith(charId, game.date, game.time)) return
 
   game.bumpDeclined(charId)
   if (occasionId) game.markOccasionDeclined(occasionId)
@@ -962,6 +967,9 @@ export function answerHangout(charId: string, yes: boolean): void {
 
   // No writes nothing back: the footer comes down and the invitation stands underneath.
   game.setPendingHangout(charId, { ...pending, dismissed: true })
+  // A No to her reminder cancels the plan on her, whatever he texts after it.
+  const plan = plannedWith(charId, game.date, game.time)
+  if (plan) game.setPlanAnswer(charId, { kind: 'cancelled', eventId: plan.id, title: plan.title })
 }
 
 /**
@@ -1034,6 +1042,8 @@ export function rescheduleHangout(
   // Moving a date is engaging with her, exactly as a Yes is.
   game.setIgnoredInvitation(charId, false)
   game.resetDeclined(charId)
+  // Though she minds the plan moving, unless he spends this slot with her anyway.
+  game.setPlanAnswer(charId, { kind: 'rescheduled', eventId, title: event.title })
   // A `system` line: what the app owns is that the calendar moved.
   deliver(
     charId,
@@ -1149,50 +1159,99 @@ export function cancelAllTexts(): void {
 }
 
 /**
- * Every plan the reader is standing up, every invitation he never answered, every one he
- * turned down by text and every vent or question about a crush he left standing is settled, run
- * once the slot's scene is committed to. Returns the charIds left on read, the lovers owed a
- * turned-down memory and those whose vent he ignored — never the stood-up plans.
+ * Every plan the reader is standing up, cancelled or moved, every invitation he never answered
+ * or answered with No, every one he turned down by text and every vent or question about a crush
+ * he left standing is settled, run once the slot's scene is committed to; nobody in `castIds` is
+ * held to any of it. Returns the charIds left on read, those put away with a bare No, the lovers
+ * owed a turned-down memory, those whose vent he ignored and each plan's penalty.
  */
-export function expireHangoutInvitations(
-  castIds: readonly string[]
-): { ignored: string[]; turnedDown: string[]; ignoredVents: string[] } {
+export function expireHangoutInvitations(castIds: readonly string[]): {
+  ignored: string[]
+  declined: string[]
+  turnedDown: string[]
+  ignoredVents: string[]
+  planSnubs: PlanSnub[]
+} {
   const cast = new Set(castIds)
   const game = useGameStore.getState()
   const settled = new Set<string>()
+  const ignored: string[] = []
+  const declined: string[] = []
+  const planSnubs: PlanSnub[] = []
 
   // The plans first: the invitation pass below must not reach one of these with `disliked`.
   for (const event of game.events) {
     if (event.date !== game.date || event.time !== game.time || event.noShow) continue
-    const stood = event.charIds.filter((charId) => !cast.has(charId))
+    const noShow: string[] = []
 
-    for (const charId of stood) {
+    for (const charId of event.charIds.filter((id) => !cast.has(id))) {
       const live = useGameStore.getState()
+      const conversation = live.bunnyboard.conversations[charId]
+      const reminder = conversation?.pendingHangout
+      const holder = genderOf(live.characters[charId])
       settled.add(charId)
-      if (live.bunnyboard.conversations[charId]?.pendingHangout) {
-        live.setPendingHangout(charId, null)
-        live.setIgnoredInvitation(charId, true)
+      if (reminder) live.setPendingHangout(charId, null)
+      // A No left only on the footer keeps her thread from the ledger, as silence does.
+      if (reminder?.dismissed) declined.push(charId)
+
+      // He told her No: the plan is cancelled on her, not one he failed to show up for.
+      const answer = conversation?.planAnswer
+      if (answer?.kind === 'cancelled' && answer.eventId === event.id) {
+        live.clearPlanAnswer(charId)
+        // In the reader's voice, completing "{Name} disliked that ...".
+        live.recordMemory(charId, {
+          date: live.date,
+          type: 'disliked',
+          desc: cancelledPlanDesc(holder, event.title)
+        })
+        planSnubs.push({ charId, kind: 'cancelled' })
+        continue
       }
+
+      noShow.push(charId)
       // In the reader's voice, completing "{Name} hated that ...".
       live.recordMemory(charId, {
         date: live.date,
         type: 'hated',
-        desc: ghostedDesc(genderOf(live.characters[charId]), event.title)
+        desc: ghostedDesc(holder, event.title)
       })
+      planSnubs.push({ charId, kind: 'ghosted' })
+      // Her reminder never answered at all costs its own snub beside the ghosting.
+      if (reminder && !reminder.dismissed) {
+        live.setIgnoredInvitation(charId, true)
+        live.recordMemory(charId, {
+          date: live.date,
+          type: 'disliked',
+          desc: ignoredTextDesc(holder)
+        })
+        ignored.push(charId)
+      }
     }
 
     // Written even when empty: its presence is what stops a second pass re-filing the lot.
-    useGameStore.getState().markEventNoShow(event.id, stood)
+    useGameStore.getState().markEventNoShow(event.id, noShow)
   }
 
-  const ignored: string[] = []
   for (const conversation of Object.values(useGameStore.getState().bunnyboard.conversations)) {
-    if (!conversation.pendingHangout) continue
+    const pending = conversation.pendingHangout
+    if (!pending) continue
     if (settled.has(conversation.charId)) continue
     const live = useGameStore.getState()
     live.setPendingHangout(conversation.charId, null)
     // She is in the room: the invitation is answered by his being here.
     if (cast.has(conversation.charId)) continue
+
+    // Either way her next ask waits longer, and an occasion she asked him to is turned down.
+    live.bumpDeclined(conversation.charId)
+    if (pending.occasionId) live.markOccasionDeclined(pending.occasionId)
+
+    // A No is an answer, as a text saying it would be: only a lover minds it, below.
+    if (pending.dismissed) {
+      const lover = live.charInfo[conversation.charId]?.flags?.isLover
+      if (lover) live.setTurnedDown(conversation.charId)
+      declined.push(conversation.charId)
+      continue
+    }
 
     live.setIgnoredInvitation(conversation.charId, true)
     // The permanent record beside the flag, so a second expiry is a second memory.
@@ -1201,11 +1260,6 @@ export function expireHangoutInvitations(
       type: 'disliked',
       desc: ignoredTextDesc(genderOf(live.characters[conversation.charId]))
     })
-    // Silence counts against her next ask exactly as a spoken no does.
-    live.bumpDeclined(conversation.charId)
-    // And an invitation to an occasion left standing is that occasion turned down.
-    const occasionId = conversation.pendingHangout?.occasionId
-    if (occasionId) live.markOccasionDeclined(occasionId)
     ignored.push(conversation.charId)
   }
 
@@ -1215,12 +1269,31 @@ export function expireHangoutInvitations(
     const live = useGameStore.getState()
     // Spent as it is filed, so a replayed scene start cannot file it twice.
     live.clearTurnedDown(conversation.charId)
+    // Whatever he said by text, he is spending the slot with her.
+    if (cast.has(conversation.charId)) continue
     live.recordMemory(conversation.charId, {
       date: live.date,
       type: 'disliked',
       desc: turnedDownDesc(genderOf(live.characters[conversation.charId]))
     })
     turnedDown.push(conversation.charId)
+  }
+
+  // Whatever answer to a reminder the plan pass did not settle: a plan moved off this slot.
+  for (const conversation of Object.values(useGameStore.getState().bunnyboard.conversations)) {
+    const answer = conversation.planAnswer
+    if (!answer) continue
+    const live = useGameStore.getState()
+    // Spent as it is filed, so a replayed scene start cannot file it twice.
+    live.clearPlanAnswer(conversation.charId)
+    // A No to a plan she is here for anyway costs nothing either.
+    if (answer.kind !== 'rescheduled' || cast.has(conversation.charId)) continue
+    live.recordMemory(conversation.charId, {
+      date: live.date,
+      type: 'disliked',
+      desc: rescheduledPlanDesc(genderOf(live.characters[conversation.charId]), answer.title)
+    })
+    planSnubs.push({ charId: conversation.charId, kind: 'rescheduled' })
   }
 
   const ignoredVents: string[] = []
@@ -1241,7 +1314,7 @@ export function expireHangoutInvitations(
     })
     ignoredVents.push(conversation.charId)
   }
-  return { ignored, turnedDown, ignoredVents }
+  return { ignored, declined, turnedDown, ignoredVents, planSnubs }
 }
 
 /**

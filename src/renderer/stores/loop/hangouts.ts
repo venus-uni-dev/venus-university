@@ -16,7 +16,7 @@ import {
 } from './classify'
 import { registerHangoutEntry } from './hooks'
 import { armSceneRecords } from './jobs'
-import { composeMeeting, kindLabel, meetingKindOf } from './meetings'
+import { composeMeeting, kindAt, kindLabel, meetingKindOf } from './meetings'
 import { applyCast, reader, promptState } from './promptState'
 import { sceneEventsFor } from './sceneEvents'
 import { currentRun, loopState, runStale, type TurnSnapshot } from './state'
@@ -208,7 +208,7 @@ async function castHangout(
 
   // A hangout rolls like a named typed action: the pinned character is the naming. Named, so a
   // haunt is the crash-the-party roll, except for whoever she is out with this slot.
-  const meeting = meetingKindOf(actionType)
+  const meeting = kindAt(meetingKindOf(actionType), sceneLocation)
   const composed = composeMeeting(
     { called: [...attendees, ...mentioned], required: charId, inPublic, sceneLocation },
     meeting

@@ -14,7 +14,7 @@ import {
   workersAtLocation,
   workingHereNote
 } from '../src/renderer/stores/loop/casting'
-import { composeMeeting, NO_KIND } from '../src/renderer/stores/loop/meetings'
+import { composeMeeting, kindAt, NO_KIND } from '../src/renderer/stores/loop/meetings'
 import { PORTRAIT_SLOTS, useGameStore } from '../src/renderer/stores/gameStore'
 import { SPRING_BREAK_LEAVE } from '../src/renderer/prompts/springBreak'
 import { character, charactersById, charInfo } from './fixtures'
@@ -164,6 +164,41 @@ describe('composeMeeting', () => {
       "Kira is busy and couldn't come.",
       'Mina either has her BIO 210 class after this or is just coming from it. Choose what makes the most sense.'
     ])
+  })
+})
+
+describe('kindAt', () => {
+  it('makes any scene at his workplace on his own shift that shift, and nothing else', () => {
+    // Whether the boundary pays the shift or strikes him for missing it is read off this.
+    seed()
+    useGameStore.setState({
+      job: {
+        jobId: 'cutetea',
+        shifts: [0],
+        shiftsWorked: 0,
+        earned: 0,
+        raises: 0,
+        streak: 0,
+        strikes: 0,
+        sickUsed: false,
+        settledThrough: MONDAY * 2 - 1,
+        workedSlots: []
+      }
+    })
+    const project = {
+      kind: 'project' as const,
+      project: { code: 'ART 110', exam: 'midterm' as const }
+    }
+
+    const shift = kindAt(NO_KIND, 'the CuteTea')
+    expect(shift.kind === 'shift' && shift.job.jobId).toBe('cutetea')
+    const both = kindAt(project, 'cutetea')
+    expect(both.kind === 'shift' && both.project).toEqual(project.project)
+
+    expect(kindAt(NO_KIND, 'Kendall Library')).toBe(NO_KIND)
+    expect(kindAt(project, 'the quad')).toBe(project)
+    useGameStore.setState({ time: 1 })
+    expect(kindAt(NO_KIND, 'cutetea')).toBe(NO_KIND)
   })
 })
 

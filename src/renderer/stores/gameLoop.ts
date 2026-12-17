@@ -232,6 +232,7 @@ import { failTurn, runSceneTurn } from './loop/turn'
 import { armSceneRecords, sceneRecordsOf, settleShifts } from './loop/jobs'
 import {
   composeMeeting,
+  kindAt,
   kindLabel,
   meetingKindOf,
   NO_KIND,
@@ -1682,8 +1683,8 @@ interface CastPlan {
   /** What the scene reads: the player's words, plus a line for anyone named who could not come. */
   sceneAction: string
   /**
-   * What kind of scene the verdict opened, if any; at most one of the class, project and job
-   * arms is ever set.
+   * What kind of scene the verdict opened, if any: a class alone, or a shift, a project session
+   * or both, a session being put in on a shift only at his workplace.
    */
   scene: SceneKind
   /** Held for the `[cast]` log line. */
@@ -1720,17 +1721,13 @@ async function castTurn(
   // with another plan this slot whom the words name comes past her class or shift too.
   const event = planOf(snapshot)
   const attendees = event ? planAttendees(event) : []
-  const meeting = event ? meetingKindOf(actionType) : null
+  const meeting = event ? kindAt(meetingKindOf(actionType), sceneLocation) : null
 
   const plan = meeting
     ? castPeopleTurn(mentioned, trimmed, inPublic, sceneLocation, snapshot, attendees, meeting)
     : actionType.startsWith('goto_class:')
       ? await castClassTurn(actionType, mentioned, trimmed, snapshot)
-      : actionType === 'job'
-        ? castJobTurn(trimmed, inPublic, snapshot)
-        : actionType.startsWith('project:')
-          ? castProjectTurn(actionType, mentioned, trimmed, inPublic, sceneLocation, snapshot)
-          : castPeopleTurn(mentioned, trimmed, inPublic, sceneLocation, snapshot)
+      : castKindTurn(actionType, mentioned, trimmed, inPublic, sceneLocation, snapshot)
   if (!plan) return null
 
   // After the cast is final: the draw, the passerby roll and the admitted workers may each have
@@ -1789,18 +1786,41 @@ async function castClassTurn(
   return { cast: resolved.cast, sceneAction, scene: { classCode: resolved.classCode }, passerby: null }
 }
 
-/** A `job` verdict: one shift. */
-function castJobTurn(
+/**
+ * Every typed verdict but a class: a shift, a project session, or the people the reader named,
+ * in the kind of scene its words make of the slot or, at his workplace on his shift, the shift.
+ */
+function castKindTurn(
+  actionType: string,
+  mentioned: string[],
   sceneAction: string,
   inPublic: boolean,
+  sceneLocation: string,
   snapshot: TurnSnapshot
 ): CastPlan | null {
-  // Both refusals are composed from the save; the model was never told.
-  const kind = sceneKindOf('job')
-  if (kind.kind !== 'shift') {
-    failTurn(rejection(kind.kind === 'none' && kind.reason ? kind.reason : NO_JOB_MESSAGE), snapshot)
+  const isJob = actionType === 'job'
+  const kindAsked = isJob || actionType.startsWith('project:')
+  const asked = kindAsked ? sceneKindOf(actionType) : NO_KIND
+  // Every refusal is composed from the save; the model was never told.
+  if (kindAsked && asked.kind === 'none') {
+    const fallback = isJob ? NO_JOB_MESSAGE : "You don't have a project to work on right now."
+    failTurn(rejection(asked.reason ?? fallback), snapshot)
     return null
   }
+  const kind = kindAt(asked, sceneLocation)
+  // A shift that calls nobody is the rota and the room; one that does brings them along.
+  if (kind.kind === 'shift' && mentioned.length === 0) {
+    return castJobTurn(kind, sceneAction, inPublic)
+  }
+  return castPeopleTurn(mentioned, sceneAction, inPublic, sceneLocation, snapshot, [], kind)
+}
+
+/** One shift nobody was called to. */
+function castJobTurn(
+  kind: Extract<SceneKindVerdict, { kind: 'shift' }>,
+  sceneAction: string,
+  inPublic: boolean
+): CastPlan {
   const { job, def } = kind
 
   // Whoever else is rostered here right now is on the other side of the counter, and whoever
@@ -1824,38 +1844,11 @@ function castJobTurn(
     // Under the action, like a busy character's absence, so the Chat Log shows it too.
     sceneAction: [
       sceneAction,
-      ...(shift.note ? [shift.note] : []),
+      ...shift.notes,
       ...coworkers.map((charId) => workingHereNote(charId, job.jobId)),
       ...(drawn.length > 0 ? [runIntoNote(drawn)] : [])
     ].join('\n')
   }
-}
-
-/**
- * A typed `project:` verdict: a work session in an otherwise ordinary scene, cast as
- * {@link castPeopleTurn} casts it.
- */
-function castProjectTurn(
-  actionType: string,
-  mentioned: string[],
-  sceneAction: string,
-  inPublic: boolean,
-  sceneLocation: string,
-  snapshot: TurnSnapshot
-): CastPlan | null {
-  const kind = sceneKindOf(actionType)
-  if (kind.kind !== 'project') {
-    failTurn(
-      rejection(
-        kind.kind === 'none' && kind.reason
-          ? kind.reason
-          : "You don't have a project to work on right now."
-      ),
-      snapshot
-    )
-    return null
-  }
-  return castPeopleTurn(mentioned, sceneAction, inPublic, sceneLocation, snapshot, [], kind)
 }
 
 /**
@@ -1872,9 +1865,10 @@ function castPeopleTurn(
   attendees: readonly string[] = [],
   kind: SceneKindVerdict = NO_KIND
 ): CastPlan | null {
-  // Naming her needs her number, a girl he has never met included; checked before
-  // availability, so unreachable outranks busy.
-  const unreachable = mentioned.find((charId) => !isContact(charId))
+  // Naming her needs her number, a girl he has never met included, unless she is on his shift
+  // with him; checked before availability, so unreachable outranks busy.
+  const coworkers = kind.kind === 'shift' ? kind.coworkers : []
+  const unreachable = mentioned.find((charId) => !isContact(charId) && !coworkers.includes(charId))
   if (unreachable) {
     failTurn(rejection(`You have no way to contact ${firstNameOf(unreachable)} yet.`), snapshot)
     return null
@@ -2899,6 +2893,7 @@ function showStatusLines(): boolean {
       game.sceneIgnoredInvites,
       game.sceneTurnedDown,
       game.sceneIgnoredVents,
+      game.scenePlanSnubs,
       projected?.charInfo
     ),
     // Milestones last, one screen apiece, the thing the player is left on.
@@ -3454,6 +3449,7 @@ export function endReplay(): void {
   loopState.decisionSave = held.decisionSave
   loopState.slotSaveId = held.slotSaveId
   useGameStore.getState().setInputDraft(held.inputDraft)
+  useBunnyboardStore.getState().putDrafts(held.drafts)
 }
 
 /** Whether leaving now would rewind anything — the leave modal's two messages. */

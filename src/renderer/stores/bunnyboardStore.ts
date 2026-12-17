@@ -49,6 +49,11 @@ interface BunnyboardUiState {
   typingCharIds: string[]
   /** charIds whose last turn failed and is parked on the thread's Retry. */
   failedCharIds: string[]
+  /**
+   * Words typed into a thread and not yet sent, keyed by charId; a thread with none has no key.
+   * Kept until sent or until the game is left.
+   */
+  drafts: Record<string, string>
 
   openApp: () => void
   closeApp: () => void
@@ -66,6 +71,10 @@ interface BunnyboardUiState {
   setTextBusy: (charId: string, busy: boolean) => void
   setTyping: (charId: string, typing: boolean) => void
   setTextFailed: (charId: string, failed: boolean) => void
+  /** Holds her thread's unsent words; an empty string drops them. */
+  setDraft: (charId: string, text: string) => void
+  /** Puts back every thread's unsent words at once, as a held game is entered again. */
+  putDrafts: (drafts: Record<string, string>) => void
   /** Back to the blank closed app — the leave-game teardown. */
   reset: () => void
 }
@@ -80,8 +89,9 @@ export const useBunnyboardStore = create<BunnyboardUiState>((set) => ({
   busyCharIds: [],
   typingCharIds: [],
   failedCharIds: [],
+  drafts: {},
 
-  openApp: () => set({ open: true, tab: 'chats', viewingCharId: null, pageCharId: null }),
+  openApp:() => set({ open: true, tab: 'chats', viewingCharId: null, pageCharId: null }),
   // `locked` is left alone: a hangout launch closes the app while still holding the lock.
   closeApp: () => set({ open: false, viewingCharId: null, pageCharId: null }),
   // A tab is a destination, so it closes the page over it as well as the thread.
@@ -125,6 +135,16 @@ export const useBunnyboardStore = create<BunnyboardUiState>((set) => ({
           : state.typingCharIds.filter((id) => id !== charId)
       }
     }),
+  // Same-object return when nothing changes, for the same selector reason.
+  setDraft: (charId, text) =>
+    set((state) => {
+      if ((state.drafts[charId] ?? '') === text) return state
+      const drafts = { ...state.drafts }
+      if (text) drafts[charId] = text
+      else delete drafts[charId]
+      return { drafts }
+    }),
+  putDrafts: (drafts) => set({ drafts: { ...drafts } }),
   reset: () =>
     set({
       open: false,
@@ -135,6 +155,7 @@ export const useBunnyboardStore = create<BunnyboardUiState>((set) => ({
       armedHangout: null,
       busyCharIds: [],
       typingCharIds: [],
-      failedCharIds: []
+      failedCharIds: [],
+      drafts: {}
     })
 }))

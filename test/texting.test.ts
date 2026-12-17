@@ -219,19 +219,78 @@ describe('expireHangoutInvitations', () => {
 
   it('ghosts every absent attendee of a plan, whether or not she texted', () => {
     seedPlan()
-    expireHangoutInvitations([])
+    const settled = expireHangoutInvitations([])
 
     const state = useGameStore.getState()
-    for (const charId of ['a', 'b']) {
-      expect(state.charInfo[charId]?.memories).toEqual([
-        { date: 7, type: 'hated', desc: "the reader ghosted her and didn't show up for Dinner" }
-      ])
+    const ghosted = {
+      date: 7,
+      type: 'hated',
+      desc: "the reader ghosted her and didn't show up for Dinner"
     }
-    // The one who texted also carries the ordinary snub marks; the one who never
-    // did has no invitation of hers to have ignored.
+    // The one who texted also carries the ordinary snub for the reminder she
+    // never heard back on; the one who never did has no text of hers to ignore.
+    expect(state.charInfo.a?.memories).toEqual([
+      ghosted,
+      { date: 7, type: 'disliked', desc: 'the reader ignored her text' }
+    ])
+    expect(state.charInfo.b?.memories).toEqual([ghosted])
     expect(state.charInfo.a?.ignoredInvitation).toBe(true)
     expect(state.charInfo.b?.ignoredInvitation ?? false).toBe(false)
     expect(state.events[0]?.noShow).toEqual(['a', 'b'])
+    expect(settled.ignored).toEqual(['a'])
+    expect(settled.planSnubs).toEqual([
+      { charId: 'a', kind: 'ghosted' },
+      { charId: 'b', kind: 'ghosted' }
+    ])
+  })
+
+  // He told her No: the plan is called off on her, which she minds, rather than
+  // one he never showed up for — and none of it if he spends the slot with her.
+  it('files a reminder he said No to as the plan cancelled, unless she is in the scene', () => {
+    seedPlan()
+    answerHangout('a', false)
+    const settled = expireHangoutInvitations([])
+
+    const state = useGameStore.getState()
+    expect(state.charInfo.a?.memories).toEqual([
+      { date: 7, type: 'disliked', desc: 'the reader cancelled Dinner with her' }
+    ])
+    expect(state.charInfo.a?.ignoredInvitation ?? false).toBe(false)
+    expect(state.events[0]?.noShow).toEqual(['b'])
+    expect(settled.planSnubs).toEqual([
+      { charId: 'a', kind: 'cancelled' },
+      { charId: 'b', kind: 'ghosted' }
+    ])
+    // The bare No never reached her by text, so the ledger leaves her thread alone.
+    expect(settled.declined).toEqual(['a'])
+    expect(state.bunnyboard.conversations.a?.planAnswer).toBeUndefined()
+
+    seedPlan()
+    answerHangout('a', false)
+    expireHangoutInvitations(['a'])
+    expect(useGameStore.getState().charInfo.a?.memories).toEqual([])
+    expect(useGameStore.getState().bunnyboard.conversations.a?.planAnswer).toBeUndefined()
+  })
+
+  it('files a plan he moved off the slot as rescheduled, unless she is in the scene', () => {
+    seedPlan()
+    rescheduleHangout('a', 'e1', 9, 1)
+    const settled = expireHangoutInvitations([])
+
+    const state = useGameStore.getState()
+    expect(state.charInfo.a?.memories).toEqual([
+      { date: 7, type: 'disliked', desc: 'the reader rescheduled Dinner with her' }
+    ])
+    // The plan is no longer on this slot, so nobody is ghosted on it.
+    expect(state.charInfo.b?.memories).toEqual([])
+    expect(settled.planSnubs).toEqual([{ charId: 'a', kind: 'rescheduled' }])
+    expect(expireHangoutInvitations([]).planSnubs).toEqual([])
+
+    seedPlan()
+    rescheduleHangout('a', 'e1', 9, 1)
+    expireHangoutInvitations(['a'])
+    expect(useGameStore.getState().charInfo.a?.memories).toEqual([])
+    expect(useGameStore.getState().bunnyboard.conversations.a?.planAnswer).toBeUndefined()
   })
 
   // Each snub is filed in the pronouns of the one who holds it.
@@ -254,7 +313,8 @@ describe('expireHangoutInvitations', () => {
 
     const state = useGameStore.getState()
     expect(state.charInfo.a?.memories?.map((memory) => memory.desc)).toEqual([
-      "the reader ghosted her and didn't show up for Dinner"
+      "the reader ghosted her and didn't show up for Dinner",
+      'the reader ignored her text'
     ])
     expect(state.charInfo.b?.memories?.map((memory) => memory.desc)).toEqual([
       "the reader ghosted him and didn't show up for Dinner",
@@ -311,6 +371,16 @@ describe('expireHangoutInvitations', () => {
     expect(expireHangoutInvitations([]).turnedDown).toEqual([])
     expect(useGameStore.getState().charInfo.a?.memories).toHaveLength(1)
   })
+
+  // Whatever he said by text, he is spending the slot with her.
+  it('files nothing against a turned-down lover he is in the scene with', () => {
+    seed()
+    useGameStore.getState().setTurnedDown('a')
+
+    expect(expireHangoutInvitations(['a']).turnedDown).toEqual([])
+    expect(useGameStore.getState().charInfo.a?.memories).toEqual([])
+    expect(useGameStore.getState().bunnyboard.conversations.a?.turnedDown).toBeUndefined()
+  })
 })
 
 describe('answerHangout — No', () => {
@@ -324,18 +394,31 @@ describe('answerHangout — No', () => {
     expect(chat?.pendingHangout).toEqual({ description: 'coffee', dismissed: true })
   })
 
-  it('leaves her on read when the slot goes elsewhere anyway', () => {
+  // A No is an answer, as a text saying it would be: it costs a friend nothing
+  // but a longer wait before she asks again, and her thread stays off the ledger.
+  it('files nothing against a friend when the slot goes elsewhere', () => {
     seed({ pendingHangout: true })
     answerHangout('a', false)
-    expireHangoutInvitations([])
+    const settled = expireHangoutInvitations([])
 
-    // Word for word the untouched invitation's snub — the same silence reached
-    // her either way.
-    const info = useGameStore.getState().charInfo.a
-    expect(info?.ignoredInvitation).toBe(true)
-    expect(info?.memories).toEqual([
-      { date: 7, type: 'disliked', desc: 'the reader ignored her text' }
+    const state = useGameStore.getState()
+    expect(state.charInfo.a?.memories).toEqual([])
+    expect(state.charInfo.a?.ignoredInvitation ?? false).toBe(false)
+    expect(state.bunnyboard.conversations.a?.declined).toBe(1)
+    expect(state.bunnyboard.conversations.a?.pendingHangout).toBeUndefined()
+    expect(settled).toMatchObject({ ignored: [], declined: ['a'], turnedDown: [] })
+  })
+
+  it('files the turn-down a lover minds when the slot goes elsewhere', () => {
+    seedLover()
+    useGameStore.getState().setPendingHangout('a', { description: 'coffee' })
+    answerHangout('a', false)
+    const settled = expireHangoutInvitations([])
+
+    expect(useGameStore.getState().charInfo.a?.memories).toEqual([
+      { date: 7, type: 'disliked', desc: 'the reader turned down her request to hang out' }
     ])
+    expect(settled).toMatchObject({ ignored: [], declined: ['a'], turnedDown: ['a'] })
   })
 })
 

@@ -220,8 +220,14 @@ export function queuedScene(
   else delete scene.textLedger
   if (game.sceneIgnoredInvites.length > 0) scene.ignoredInvites = [...game.sceneIgnoredInvites]
   else delete scene.ignoredInvites
+  if (game.sceneDeclinedInvites.length > 0) {
+    scene.declinedInvites = [...game.sceneDeclinedInvites]
+  } else delete scene.declinedInvites
   if (game.sceneTurnedDown.length > 0) scene.turnedDownInvites = [...game.sceneTurnedDown]
   else delete scene.turnedDownInvites
+  if (game.scenePlanSnubs.length > 0) {
+    scene.planSnubs = game.scenePlanSnubs.map((snub) => ({ ...snub }))
+  } else delete scene.planSnubs
   if (game.sceneIgnoredVents.length > 0) scene.ignoredVents = [...game.sceneIgnoredVents]
   else delete scene.ignoredVents
   if (game.sceneFarewell) scene.farewell = game.sceneFarewell

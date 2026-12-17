@@ -79,11 +79,13 @@ export function scheduleInput(date: number, time: TimeSlot): SchedulePromptInput
   const game = useGameStore.getState()
 
   const threads = Object.values(game.bunnyboard.conversations)
-    // The hour's own company is not a correspondent, and neither is anyone he left on read.
+    // The hour's own company is not a correspondent, and neither is anyone he left on read or
+    // answered with a bare No.
     .filter(
       (conversation) =>
         conversation.charId !== game.sceneTextLedgerSkip &&
-        !game.sceneIgnoredInvites.includes(conversation.charId)
+        !game.sceneIgnoredInvites.includes(conversation.charId) &&
+        !game.sceneDeclinedInvites.includes(conversation.charId)
     )
     .map((conversation) => {
       const character = game.characters[conversation.charId]
@@ -253,12 +255,15 @@ export function secretToTell(cast: readonly string[]): string | undefined {
  */
 export async function applyCast(cast: string[], scene?: SceneKind): Promise<void> {
   cancelAllTexts()
-  const { ignored, turnedDown, ignoredVents } = expireHangoutInvitations(cast)
+  const { ignored, declined, turnedDown, ignoredVents, planSnubs } =
+    expireHangoutInvitations(cast)
   const secret = secretToTell(cast)
   await stageCast(cast, {
     ...scene,
     ...(ignored.length > 0 ? { ignoredInvites: ignored } : {}),
+    ...(declined.length > 0 ? { declinedInvites: declined } : {}),
     ...(turnedDown.length > 0 ? { turnedDownInvites: turnedDown } : {}),
+    ...(planSnubs.length > 0 ? { planSnubs } : {}),
     ...(ignoredVents.length > 0 ? { ignoredVents } : {}),
     ...(secret ? { secret } : {})
   })

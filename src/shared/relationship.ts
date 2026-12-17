@@ -26,6 +26,7 @@ import type {
   Emotion,
   Gender,
   MemoryType,
+  PlanSnub,
   RelationshipEvent,
   RomanceLevel,
   RomanceSetting,
@@ -786,6 +787,32 @@ export function turnedDownDesc(g: Gender, who = 'the reader'): string {
  */
 export function ghostedDesc(g: Gender, title: string): string {
   return `the reader ghosted ${PRONOUNS[g].them} and didn't show up for ${title}`
+}
+
+/**
+ * What answering her reminder about a plan with No costs her, in the same voice: completes
+ * "{Name} disliked that ...".
+ */
+export function cancelledPlanDesc(g: Gender, title: string): string {
+  return `the reader cancelled ${title} with ${PRONOUNS[g].them}`
+}
+
+/**
+ * What moving a plan from her reminder costs her, in the same voice: completes
+ * "{Name} disliked that ...".
+ */
+export function rescheduledPlanDesc(g: Gender, title: string): string {
+  return `the reader rescheduled ${title} with ${PRONOUNS[g].them}`
+}
+
+/**
+ * A plan's penalty as the ending says it to the reader, naming no plan: completes
+ * "{Name} hated that ..." for a ghosting and "{Name} disliked that ..." otherwise.
+ */
+export function planSnubYouDesc(kind: PlanSnub['kind'], g: Gender): string {
+  const them = PRONOUNS[g].them
+  if (kind === 'ghosted') return `you ghosted ${them} and didn't show up`
+  return `you ${kind} your plans with ${them}`
 }
 
 /** The status line that puts someone the reader has a plan with on his phone. */

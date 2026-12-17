@@ -24,6 +24,7 @@ import {
   milestoneSoured,
   milestoneStatusLines as milestoneLinesFor,
   overTextMemory,
+  planSnubYouDesc,
   turnedDownDesc,
   type CrushStanding
 } from '@shared/relationship'
@@ -45,6 +46,7 @@ import {
   type LedgerResponse,
   MEMORY_TYPES,
   type MemoryType,
+  type PlanSnub,
   type RelationshipEvent,
   type SceneGift,
   type SceneLine,
@@ -577,8 +579,8 @@ function statusNameOf(charId: string): string {
  * What each girl took away from the slot, as narrator lines after the stat messages: memories,
  * texting, gift landings, then what she's still waiting for. `stats` is post-scene (what the
  * crush roll reads); `ignored`/`turnedDown` are who waited on an invitation and who got a no,
- * `ignoredVents` who vented to him and got no answer; `projected` is the map the scene leaves,
- * which says who the reader may romance by now.
+ * `ignoredVents` who vented to him and got no answer, `planSnubs` who a plan cost him; `projected`
+ * is the map the scene leaves, which says who the reader may romance by now.
  */
 export function memoryStatusLines(
   ledger: LedgerResponse | null,
@@ -587,6 +589,7 @@ export function memoryStatusLines(
   ignored: readonly string[],
   turnedDown: readonly string[],
   ignoredVents: readonly string[] = [],
+  planSnubs: readonly PlanSnub[] = [],
   projected: Readonly<Record<string, CharInfo>> = useGameStore.getState().charInfo
 ): SceneLine[] {
   const { characters, playerPronouns, playerFirstName: readerName } = useGameStore.getState()
@@ -622,6 +625,14 @@ export function memoryStatusLines(
   })
 
   for (const entry of texted.values()) lines.push(textMemoryStatusLine(entry))
+  // The plan she was stood up, cancelled on or moved on, naming no plan so it fits one box.
+  for (const { charId, kind } of planSnubs) {
+    const holder = genderOf(characters[charId])
+    const said = planSnubYouDesc(kind, holder)
+    const type = kind === 'ghosted' ? 'hated' : 'disliked'
+    const entry = { type, desc: said, youDesc: said } as const
+    lines.push(memoryLineOf(statusNameOf(charId), entry, readerName, holder, playerPronouns))
+  }
   // The invitation he spent the slot not answering, said in the same words it was recorded in.
   for (const charId of ignored) {
     const holder = genderOf(characters[charId])

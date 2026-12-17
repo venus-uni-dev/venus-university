@@ -128,6 +128,8 @@ import {
   type QuizState,
   type Conversation,
   type ConversationAdvice,
+  type PlanAnswer,
+  type PlanSnub,
   type GameHistory,
   type GameSave,
   type IntimateAct,
@@ -239,8 +241,12 @@ export interface SceneKind {
    * must not read either, and one line each at the ending.
    */
   ignoredInvites?: readonly string[]
+  /** The charIds whose ask he put away with No and never texted about: threads the ledger skips. */
+  declinedInvites?: readonly string[]
   /** The charIds he turned down by text, whose memory this scene filed. */
   turnedDownInvites?: readonly string[]
+  /** Whom this scene's start stood up, cancelled on or rescheduled on: a line each at its end. */
+  planSnubs?: readonly PlanSnub[]
   /** The charIds whose vent he left unanswered, whose texting memory this scene filed. */
   ignoredVents?: readonly string[]
   /**
@@ -278,7 +284,9 @@ function sceneKindFields(scene: SceneKind | null | undefined) {
     sceneFarewell: scene?.farewell ?? null,
     sceneTextLedgerSkip: scene?.textLedgerSkip ?? null,
     sceneIgnoredInvites: [...(scene?.ignoredInvites ?? [])],
+    sceneDeclinedInvites: [...(scene?.declinedInvites ?? [])],
     sceneTurnedDown: [...(scene?.turnedDownInvites ?? [])],
+    scenePlanSnubs: (scene?.planSnubs ?? []).map((snub) => ({ ...snub })),
     sceneIgnoredVents: [...(scene?.ignoredVents ?? [])],
     sceneVisitJob: scene?.visitJobId ?? null,
     sceneJobStats: [...(scene?.jobStats ?? [])],
@@ -496,11 +504,18 @@ interface GameStoreState {
    * too, and the ending says one line about each.
    */
   sceneIgnoredInvites: string[]
+  /** Whose ask he put away with No and never texted about before this scene: the ledger skips. */
+  sceneDeclinedInvites: string[]
   /**
    * Whom he turned down by text before this scene, whose memories it filed at its start: the
    * ending says one line about each.
    */
   sceneTurnedDown: string[]
+  /**
+   * Whom this scene's start stood up, cancelled on or rescheduled on a plan with, whose memories
+   * it filed: the ending says one line about each.
+   */
+  scenePlanSnubs: PlanSnub[]
   /**
    * Whose vent he left unanswered before this scene, whose texting memory it filed at its
    * start: the ending says one line about each.
@@ -1026,6 +1041,10 @@ interface GameStoreState {
   setTurnedDown: (charId: string) => void
   /** Spends the turned-down mark once its memory has been filed. */
   clearTurnedDown: (charId: string) => void
+  /** His No or Reschedule to her reminder about a plan, still owed her memory of it. */
+  setPlanAnswer: (charId: string, answer: PlanAnswer) => void
+  /** Spends the plan answer once the slot's scene start has settled it. */
+  clearPlanAnswer: (charId: string) => void
   /** Raises, answers or takes down her vent or question about a crush on the conversation. */
   setAdvice: (charId: string, advice: ConversationAdvice | null) => void
   /** Takes every vent and question about a crush down, answered or not: the boundary's sweep. */
@@ -1610,7 +1629,9 @@ const initialState = {
   sceneTextLedgerSkip: null as string | null,
   sceneTextLedger: null as BankedTextLedger | null,
   sceneIgnoredInvites: [] as string[],
+  sceneDeclinedInvites: [] as string[],
   sceneTurnedDown: [] as string[],
+  scenePlanSnubs: [] as PlanSnub[],
   sceneIgnoredVents: [] as string[],
   sceneVisitJob: null as string | null,
   sceneMentions: [] as string[],
@@ -1899,8 +1920,14 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       ...(state.sceneIgnoredInvites.length > 0
         ? { ignoredInvites: [...state.sceneIgnoredInvites] }
         : {}),
+      ...(state.sceneDeclinedInvites.length > 0
+        ? { declinedInvites: [...state.sceneDeclinedInvites] }
+        : {}),
       ...(state.sceneTurnedDown.length > 0
         ? { turnedDownInvites: [...state.sceneTurnedDown] }
+        : {}),
+      ...(state.scenePlanSnubs.length > 0
+        ? { planSnubs: state.scenePlanSnubs.map((snub) => ({ ...snub })) }
         : {}),
       ...(state.sceneIgnoredVents.length > 0
         ? { ignoredVents: [...state.sceneIgnoredVents] }
@@ -2779,6 +2806,21 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         if (!chat.turnedDown) return null
         const next: Conversation = { ...chat }
         delete next.turnedDown
+        return next
+      })
+    ),
+
+  setPlanAnswer: (charId, answer) =>
+    set((state) =>
+      patchConversation(state, charId, (chat) => ({ ...chat, planAnswer: { ...answer } }))
+    ),
+
+  clearPlanAnswer: (charId) =>
+    set((state) =>
+      patchConversation(state, charId, (chat) => {
+        if (!chat.planAnswer) return null
+        const next: Conversation = { ...chat }
+        delete next.planAnswer
         return next
       })
     ),

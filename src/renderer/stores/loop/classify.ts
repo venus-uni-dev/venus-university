@@ -15,7 +15,8 @@ import {
   charJobNow,
   charRoomDormNow,
   charSickAtHomeNow,
-  playerClassNow
+  playerClassNow,
+  shiftNow
 } from '../timetable'
 import { classesNow, studentsHere } from './cast'
 import { playerProjectClasses } from './jobs'
@@ -139,7 +140,8 @@ export function buildClassifyAttempt(action: string): ClassifyAttempt {
 
 /**
  * Every place somebody is standing in this slot, deduplicated — behind a counter
- * or on her own hidden schedule, handed to the classifier as one list.
+ * or on her own hidden schedule, and the reader's own workplace on his shift — handed to the
+ * classifier as one list.
  */
 function occupiedLocations(): { id: string; blurb: string }[] {
   const game = useGameStore.getState()
@@ -148,6 +150,9 @@ function occupiedLocations(): { id: string; blurb: string }[] {
   const add = (id: string | null | undefined): void => {
     if (id && !ids.includes(id)) ids.push(id)
   }
+
+  // So a scene set there in loose words resolves to it, and is his shift.
+  if (game.job && shiftNow() !== null) add(jobDefOf(game.job.jobId)?.locationId)
 
   for (const charId of game.chars) {
     const jobId = charJobNow(charId)

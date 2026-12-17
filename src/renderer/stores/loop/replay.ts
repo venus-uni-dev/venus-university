@@ -12,6 +12,7 @@ import {
   type SceneState,
   type TimeSlot
 } from '@shared/types'
+import { useBunnyboardStore } from '../bunnyboardStore'
 import { useGameStore, type ReplayStayFields } from '../gameStore'
 import { sceneActiveOf } from '../textingLoop'
 import { useUiStore } from '../uiStore'
@@ -42,6 +43,8 @@ export interface HeldGame {
   examOpening: Promise<BankedOpening | null> | null
   /** The words standing in the well. */
   inputDraft: string
+  /** The words standing in each Bunnyboard thread. */
+  drafts: Record<string, string>
   /** What the replay's stay reads off the game, its slot and keys aside. */
   stay: Omit<ReplayStayFields, 'date' | 'time'>
 }
@@ -162,6 +165,7 @@ export function holdGame(inputDraft: string): HeldGame | null {
     examTextLedger: loopState.examTextLedger,
     examOpening: loopState.examOpening,
     inputDraft,
+    drafts: { ...useBunnyboardStore.getState().drafts },
     stay: {
       chars: game.chars,
       playerFirstName: game.playerFirstName,

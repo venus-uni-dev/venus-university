@@ -994,7 +994,12 @@ function ConversationView({
   const openPage = useBunnyboardStore((s) => s.openPage)
   const sceneActive = useGameStore(sceneActiveOf)
   const epilogue = useGameStore(epilogueOf)
-  const [draft, setDraft] = useState('')
+  // Her thread's unsent words, kept on the store so they outlast this view.
+  const draft = useBunnyboardStore((s) => s.drafts[charId] ?? '')
+  const setDraft: Dispatch<SetStateAction<string>> = (next) => {
+    const store = useBunnyboardStore.getState()
+    store.setDraft(charId, typeof next === 'function' ? next(store.drafts[charId] ?? '') : next)
+  }
   const [scrollBox, setScrollBox] = useState<HTMLDivElement | null>(null)
 
   const messages = conversation?.messages ?? []
@@ -1248,7 +1253,8 @@ function ConversationView({
         ) : (
           <Composer
             closed={composerClosed}
-            draft={draft}
+            // A shut field shows why it is shut; the draft waits for it to open again.
+            draft={composerClosed ? '' : draft}
             placeholder={
               // The goodbye menu outranks every reason below it: whatever she is doing or has
               // done, this is not the hour for it.

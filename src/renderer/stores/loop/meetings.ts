@@ -45,7 +45,14 @@ import type { ProjectWork } from './state'
 /** The scene an action type makes of this slot, or why it makes none. */
 export type SceneKindVerdict =
   | { kind: 'class'; entry: ClassEntry; students: string[]; exam: ExamPeriod | null }
-  | { kind: 'shift'; job: JobState; def: JobDef | undefined; coworkers: string[] }
+  | {
+      kind: 'shift'
+      job: JobState
+      def: JobDef | undefined
+      coworkers: string[]
+      /** The project session he is also putting in, at his workplace on his shift. */
+      project?: ProjectWork
+    }
   | { kind: 'project'; project: ProjectWork }
   | { kind: 'none'; reason?: string }
 
@@ -107,12 +114,41 @@ export function meetingKindOf(actionType: string): SceneKindVerdict {
   return kind
 }
 
-/** The scene fields a shift writes, and the line under the action saying which shift it is. */
+/**
+ * The shift a scene set at `sceneLocation` is: his own, when the place is his workplace and he
+ * is rostered there this slot, or null. Reads the store and writes nothing.
+ */
+export function workplaceShiftAt(
+  sceneLocation: string
+): Extract<SceneKindVerdict, { kind: 'shift' }> | null {
+  const job = useGameStore.getState().job
+  if (!job || shiftNow() === null) return null
+  const place = jobDefOf(job.jobId)?.locationId
+  if (!place || resolveLocationId(sceneLocation) !== place) return null
+  const shift = sceneKindOf('job')
+  return shift.kind === 'shift' ? shift : null
+}
+
+/**
+ * The kind a scene at `sceneLocation` is: at his workplace on his shift, the shift, whatever the
+ * words made of it, and a project session there is put in on the shift too; anywhere else, `kind`.
+ */
+export function kindAt(kind: SceneKindVerdict, sceneLocation: string): SceneKindVerdict {
+  if (kind.kind !== 'none' && kind.kind !== 'project') return kind
+  const shift = workplaceShiftAt(sceneLocation)
+  if (!shift) return kind
+  return kind.kind === 'project' ? { ...shift, project: kind.project } : shift
+}
+
+/**
+ * The scene fields a shift writes, and the lines under the action saying which shift it is and,
+ * where he puts one in on it, which project the session is for.
+ */
 export function shiftOf(kind: Extract<SceneKindVerdict, { kind: 'shift' }>): {
   scene: SceneKind
-  note: string | null
+  notes: string[]
 } {
-  const { job, def } = kind
+  const { job, def, project } = kind
   const r = readerWords(useGameStore.getState().playerPronouns)
   // Rolled once here and written onto the scene, so a reload pays the same stats back.
   // An employer with a single gain leaves the field off: the derivation finds it anyway.
@@ -121,13 +157,19 @@ export function shiftOf(kind: Extract<SceneKindVerdict, { kind: 'shift' }>): {
     // Never also `visitJobId`: one paragraph describes the workplace either way.
     scene: {
       jobId: job.jobId,
-      ...(def && gain && def.gains.length > 1 ? { jobStats: [...gain.stats] } : {})
+      ...(def && gain && def.gains.length > 1 ? { jobStats: [...gain.stats] } : {}),
+      ...(project ? { projectClass: project.code } : {})
     },
-    // The shift he is about to work: `recordShiftWorked` runs at the boundary, after this
-    // prompt is built.
-    note: def
-      ? `(${r.He} is working ${r.his} ${ordinal(job.shiftsWorked + 1)} shift as a ${def.title} at ${def.employer}, ${def.duty}.)`
-      : null
+    notes: [
+      // The shift he is about to work: `recordShiftWorked` runs at the boundary, after this
+      // prompt is built.
+      ...(def
+        ? [
+            `(${r.He} is working ${r.his} ${ordinal(job.shiftsWorked + 1)} shift as a ${def.title} at ${def.employer}, ${def.duty}.)`
+          ]
+        : []),
+      ...(project ? [workSessionNote(project.code)] : [])
+    ]
   }
 }
 
@@ -151,9 +193,11 @@ function sittingInNote(charIds: readonly string[]): string {
 /** The kind a cast scene is, for the `[cast]` log lines. */
 export function kindLabel(scene: SceneKind): string {
   if (scene.classCode) return `class ${scene.classCode}`
-  if (scene.jobId) return `shift ${scene.jobId}`
-  if (scene.projectClass) return `project ${scene.projectClass}`
-  return ''
+  const kinds = [
+    ...(scene.jobId ? [`shift ${scene.jobId}`] : []),
+    ...(scene.projectClass ? [`project ${scene.projectClass}`] : [])
+  ]
+  return kinds.join(' + ')
 }
 
 /**
@@ -309,7 +353,7 @@ function composeShift(
   return {
     cast,
     notes: [
-      ...(shift.note ? [shift.note] : []),
+      ...shift.notes,
       ...attendance.notes,
       ...commitmentNotes(attendance.cast, planned, coworkers),
       ...cast

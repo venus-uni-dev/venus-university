@@ -170,6 +170,7 @@ function carriedConversation(conversation: Conversation, shift: number): Convers
     pendingHangout: _pending,
     declined: _declined,
     turnedDown: _turnedDown,
+    planAnswer: _planAnswer,
     advice: _advice,
     ...rest
   } = conversation
